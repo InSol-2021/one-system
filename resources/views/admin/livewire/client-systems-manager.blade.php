@@ -40,8 +40,43 @@
                     </div>
                 </div>
             @else
+                @php($visibleSystems = $this->filteredClientSystems)
+                <div class="os-card os-card-pad mb-5">
+                    <div class="flex flex-col gap-3 md:flex-row md:items-end">
+                        <div class="flex-1">
+                            <label for="client-search" class="os-label">Search</label>
+                            <div class="relative">
+                                <i class="fa-solid fa-magnifying-glass pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[var(--color-faint)]"></i>
+                                <input id="client-search" type="search" wire:model.live.debounce.250ms="search" maxlength="255"
+                                       class="os-input pl-8" placeholder="Name, client ID, callback URL or description">
+                            </div>
+                        </div>
+                        <div class="md:w-48">
+                            <label for="client-status-filter" class="os-label">Status</label>
+                            <select id="client-status-filter" wire:model.live="statusFilter" class="os-input">
+                                <option value="all">All statuses</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                        @if(trim($search) !== '' || $statusFilter !== 'all')
+                            <button type="button" wire:click="clearFilters" class="os-btn os-btn-ghost">Clear</button>
+                        @endif
+                    </div>
+                    <p class="mt-3 text-xs text-[var(--color-muted)]" aria-live="polite">
+                        Showing {{ count($visibleSystems) }} of {{ count($clientSystems) }} client systems
+                    </p>
+                </div>
+
+                @if(empty($visibleSystems))
+                    <div class="os-card os-card-pad text-center text-sm text-[var(--color-muted)]">
+                        No client systems match your search.
+                        <button type="button" wire:click="clearFilters" class="ml-1 font-medium text-[var(--color-accent)]">Clear filters</button>
+                    </div>
+                @endif
+
                 <div class="grid gap-5">
-                    @foreach($clientSystems as $system)
+                    @foreach($visibleSystems as $system)
                         <div wire:key="client-system-{{ $system['id'] }}" class="os-card os-card-hover">
                             @if($editingSystemId === $system['id'])
                                 <!-- Edit Form -->
@@ -49,8 +84,8 @@
                                     <form wire:submit.prevent="updateClientSystem">
                                         <div class="grid gap-4 md:grid-cols-2">
                                             <div>
-                                                <label class="os-label">Name</label>
-                                                <input type="text" wire:model="editName" required class="os-input">
+                                                <label class="os-label" for="edit-name-{{ $system['id'] }}">Name</label>
+                                                <input id="edit-name-{{ $system['id'] }}" type="text" wire:model="editName" required maxlength="255" class="os-input">
                                                 @error('editName') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                                             </div>
                                             <div>
@@ -63,12 +98,13 @@
                                         </div>
                                         <div class="mt-4">
                                             <label class="os-label">Description</label>
-                                            <textarea wire:model="editDescription" rows="2" class="os-input"></textarea>
+                                            <textarea wire:model="editDescription" rows="2" maxlength="500" class="os-input"></textarea>
                                             @error('editDescription') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                                         </div>
                                         <div class="mt-4">
                                             <label class="os-label">Callback URL</label>
-                                            <input type="url" wire:model="editCallbackUrl" required class="os-input">
+                                            <input type="url" wire:model="editCallbackUrl" required maxlength="2048" class="os-input">
+                                            <p class="mt-1 text-xs text-[var(--color-muted)]">Use HTTPS for production callbacks.</p>
                                             @error('editCallbackUrl') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                                         </div>
                                         <div class="mt-5 flex gap-2">
@@ -89,7 +125,12 @@
                                             <p class="break-all text-sm text-[var(--color-muted)]">{{ $system['callback_url'] ?? 'No callback URL set' }}</p>
                                             <p class="mt-1 text-xs text-[var(--color-faint)]">Client ID: <span class="font-mono">{{ $system['client_id'] }}</span></p>
                                         </div>
-                                        <div class="flex flex-shrink-0 items-center gap-2">
+                                        <div class="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
+                                            @if($system['insecure_callback'] ?? false)
+                                                <span class="os-badge text-[var(--color-warning)]" title="Callback uses plain HTTP; tokens can be intercepted. Switch to HTTPS.">
+                                                    <i class="fa-solid fa-triangle-exclamation"></i> Insecure callback
+                                                </span>
+                                            @endif
                                             @if($system['is_active'])
                                                 <span class="os-badge os-badge-accent">Active</span>
                                             @else
@@ -167,8 +208,7 @@
                                             Regenerate credentials
                                         </button>
                                         <button wire:key="delete-btn-{{ $system['id'] }}"
-                                                wire:click="deleteClientSystem({{ $system['id'] }})"
-                                                wire:confirm="Are you sure you want to delete this client system? This action cannot be undone."
+                                                wire:click="startDelete({{ $system['id'] }})"
                                                 wire:loading.attr="disabled"
                                                 class="os-btn os-btn-secondary text-[var(--color-danger)] disabled:opacity-50 disabled:cursor-not-allowed">
                                             <i class="fa-solid fa-trash text-xs"></i>
@@ -192,18 +232,19 @@
                 <form wire:submit.prevent="createClientSystem">
                     <div class="space-y-4">
                         <div>
-                            <label class="os-label">Name</label>
-                            <input type="text" wire:model="name" required class="os-input" placeholder="Customer Portal">
+                            <label class="os-label" for="create-name">Name</label>
+                            <input id="create-name" type="text" wire:model="name" required maxlength="255" class="os-input" placeholder="Customer Portal">
                             @error('name') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
                         <div>
-                            <label class="os-label">Description</label>
-                            <input type="text" wire:model="description" class="os-input" placeholder="Brief description of this system">
+                            <label class="os-label" for="create-description">Description</label>
+                            <input id="create-description" type="text" wire:model="description" required maxlength="500" class="os-input" placeholder="Brief description of this system">
                             @error('description') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
                         <div>
-                            <label class="os-label">Callback URL</label>
-                            <input type="url" wire:model="callback_url" required class="os-input" placeholder="https://portal.example.com/cas/callback">
+                            <label class="os-label" for="create-callback">Callback URL</label>
+                            <input id="create-callback" type="url" wire:model="callback_url" required maxlength="2048" class="os-input" placeholder="https://portal.example.com/cas/callback">
+                            <p class="mt-1 text-xs text-[var(--color-muted)]">Use HTTPS for production. Plain HTTP is flagged as insecure.</p>
                             @error('callback_url') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
                     </div>
@@ -238,7 +279,7 @@
                         <div class="flex items-center gap-2">
                             <input type="text" value="{{ $newCredentials['client_id'] }}" readonly
                                    class="os-input flex-1 bg-[var(--color-surface-2)] font-mono">
-                            <button onclick="copyToClipboard('{{ $newCredentials['client_id'] }}', 'Client ID')"
+                            <button type="button" data-copy-value="{{ $newCredentials['client_id'] }}" data-copy-label="Client ID" onclick="window.osCopyCredential(this)"
                                     class="os-btn os-btn-secondary" aria-label="Copy Client ID">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
@@ -251,7 +292,7 @@
                         <div class="flex items-center gap-2">
                             <input type="text" value="{{ $newCredentials['client_secret'] }}" readonly
                                    class="os-input flex-1 bg-[var(--color-surface-2)] font-mono">
-                            <button onclick="copyToClipboard('{{ $newCredentials['client_secret'] }}', 'Client Secret')"
+                            <button type="button" data-copy-value="{{ $newCredentials['client_secret'] }}" data-copy-label="Client Secret" onclick="window.osCopyCredential(this)"
                                     class="os-btn os-btn-secondary" aria-label="Copy Client Secret">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
@@ -264,7 +305,7 @@
                         <div class="flex items-center gap-2">
                             <input type="text" value="{{ $newCredentials['webhook_secret'] }}" readonly
                                    class="os-input flex-1 bg-[var(--color-surface-2)] font-mono">
-                            <button onclick="copyToClipboard('{{ $newCredentials['webhook_secret'] }}', 'Webhook Secret')"
+                            <button type="button" data-copy-value="{{ $newCredentials['webhook_secret'] }}" data-copy-label="Webhook Secret" onclick="window.osCopyCredential(this)"
                                     class="os-btn os-btn-secondary" aria-label="Copy Webhook Secret">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
@@ -322,6 +363,51 @@
         </div>
     @endif
 
+    <!-- Delete Confirmation Modal -->
+    @if($showDeleteModal)
+        <div class="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-ink)]/40 p-4" wire:click.self="cancelDelete"
+             role="dialog" aria-modal="true" aria-labelledby="delete-client-title">
+            <div class="os-card os-card-pad w-full max-w-md shadow-[var(--shadow-lg)]">
+                <h3 id="delete-client-title" class="mb-2 text-lg font-semibold text-[var(--color-danger)]">Delete client system</h3>
+                <p class="mb-4 text-sm text-[var(--color-muted)]">This permanently removes the client and cannot be undone.</p>
+
+                <dl class="mb-4 space-y-1.5 rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-surface-2)] p-3 text-sm">
+                    <div class="flex justify-between gap-3"><dt class="text-[var(--color-muted)]">Name</dt><dd class="text-right font-semibold text-[var(--color-ink)] break-all">{{ $deleteSystem['name'] ?? '' }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt class="text-[var(--color-muted)]">Client ID</dt><dd class="text-right font-mono text-xs break-all">{{ $deleteSystem['client_id'] ?? '' }}</dd></div>
+                    <div class="flex justify-between gap-3"><dt class="text-[var(--color-muted)]">Status</dt><dd>{{ ($deleteSystem['is_active'] ?? false) ? 'Active' : 'Inactive' }}</dd></div>
+                </dl>
+
+                <div class="os-alert os-alert-warning mb-4">
+                    <i class="fa-solid fa-triangle-exclamation mt-0.5"></i>
+                    <ul class="list-inside list-disc space-y-0.5 text-sm">
+                        <li>The application will no longer be able to sign users in.</li>
+                        <li>{{ $deleteSystem['active_tokens'] ?? 0 }} active SSO token(s) will stop working.</li>
+                        <li>{{ $deleteSystem['linked_users'] ?? 0 }} linked user account(s) will be unlinked.</li>
+                        <li>Audit history is kept and still shows this client's name.</li>
+                    </ul>
+                </div>
+
+                <form wire:submit.prevent="confirmDelete">
+                    <label for="delete-confirm-name" class="os-label">
+                        Type <span class="font-semibold text-[var(--color-ink)]">{{ $deleteSystem['name'] ?? '' }}</span> to confirm
+                    </label>
+                    <input id="delete-confirm-name" type="text" wire:model.live="deleteConfirmName" autocomplete="off"
+                           class="os-input" autofocus>
+                    @error('deleteConfirmName') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
+
+                    <div class="mt-5 flex gap-2">
+                        <button type="submit" class="os-btn os-btn-primary flex-1 bg-[var(--color-danger)] disabled:opacity-50 disabled:cursor-not-allowed"
+                                wire:loading.attr="disabled" wire:target="confirmDelete"
+                                @disabled(trim($deleteConfirmName) !== ($deleteSystem['name'] ?? null))>
+                            Delete permanently
+                        </button>
+                        <button type="button" wire:click="cancelDelete" class="os-btn os-btn-ghost">Cancel</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    @endif
+
     <!-- Messages -->
     @if($message)
         <div class="fixed bottom-4 right-4 z-50" x-data="{ show: true }" x-show="show" x-transition
@@ -341,25 +427,24 @@
     @endif
 </div>
 
-<script>
-async function copyToClipboard(text, label) {
-    try {
-        await navigator.clipboard.writeText(text);
-        Livewire.dispatch('show-message', { message: `${label} copied to clipboard!`, type: 'success' });
-    } catch (error) {
-        const textArea = document.createElement('textarea');
-        textArea.value = text;
-        document.body.appendChild(textArea);
-        textArea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textArea);
-        Livewire.dispatch('show-message', { message: `${label} copied to clipboard!`, type: 'success' });
-    }
-}
-</script>
-
 @script
 <script>
+    window.osCopyCredential = async (button) => {
+        const text = button.dataset.copyValue || '';
+        const label = button.dataset.copyLabel || 'Value';
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch (error) {
+            const textArea = document.createElement('textarea');
+            textArea.value = text;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+        }
+        $wire.showMessage(`${label} copied to clipboard`, 'success');
+    };
+
     $wire.on('show-message', (event) => {
         $wire.showMessage(event.message, event.type);
     });

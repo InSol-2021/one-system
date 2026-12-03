@@ -8,6 +8,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\ClientSystem;
+use App\Rules\CallbackUrlPolicy;
 
 class ClientSystemsManager extends Component
 {
@@ -50,6 +51,18 @@ class ClientSystemsManager extends Component
     public $editCallbackUrl = '';
     public $editStatus = 'active';
 
+    // List filters
+    public $search = '';
+    public $statusFilter = 'all';
+
+    // Delete confirmation (named, typed confirmation before removal)
+    public $showDeleteModal = false;
+    #[Locked]
+    public $deleteSystemId = null;
+    #[Locked]
+    public $deleteSystem = [];
+    public $deleteConfirmName = '';
+
     // Regeneration
     public $showRegenerateModal = false;
     public $regenerateSystemId = null;
@@ -78,6 +91,7 @@ class ClientSystemsManager extends Component
                     'is_active',
                     'credentials_viewed',
                     'credentials_viewed_at',
+                    'credentials_regenerated_at',
                     'allowed_scopes',
                     'server_config',
                     'created_at',
@@ -86,7 +100,14 @@ class ClientSystemsManager extends Component
                 ->orderBy('created_at', 'desc')
                 ->get();
 
-            $this->clientSystems = $systems->map(function ($system) {
+            // Last time each client actually used SSO (token issued for it).
+            $lastAccess = DB::table('cas_user.sso_tokens')
+                ->whereIn('client_system_id', $systems->pluck('id'))
+                ->groupBy('client_system_id')
+                ->selectRaw('client_system_id, MAX(created_at) as last_accessed')
+                ->pluck('last_accessed', 'client_system_id');
+
+            $this->clientSystems = $systems->map(function ($system) use ($lastAccess) {
                 return [
                     'id' => $system->id,
                     'name' => $system->name,
@@ -96,20 +117,22 @@ class ClientSystemsManager extends Component
                     'is_active' => $system->is_active,
                     'status' => $system->is_active ? 'active' : 'inactive',
                     'created_at' => $system->created_at,
-                    'last_accessed' => null,
+                    'last_accessed' => $lastAccess[$system->id] ?? null,
+                    'insecure_callback' => CallbackUrlPolicy::isInsecure($system->callback_url),
                     'allowed_scopes' => $system->allowed_scopes ? json_decode($system->allowed_scopes, true) : [],
                     'server_config' => $system->server_config ? json_decode($system->server_config, true) : [],
                     'security_status' => [
                         'credentials_viewed' => (bool) $system->credentials_viewed,
                         'credentials_viewed_at' => $system->credentials_viewed_at,
-                        'credentials_regenerated_at' => $system->updated_at,
+                        'credentials_regenerated_at' => $system->credentials_regenerated_at,
                         'can_view_credentials' => !$system->credentials_viewed,
                     ]
                 ];
             })->toArray();
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to load client systems: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to load client systems. Please try again.', 'error');
         } finally {
             $this->loading = false;
         }
@@ -119,10 +142,15 @@ class ClientSystemsManager extends Component
     {
         $this->authorizeAdmin();
 
+        $this->name = trim((string) $this->name);
+        $this->callback_url = trim((string) $this->callback_url);
+
         $this->validate([
-            'name' => 'required|string|max:255',
+            'name' => ['required', 'string', 'max:255', $this->uniqueNameRule()],
             'description' => 'required|string|max:500',
-            'callback_url' => 'required|url',
+            'callback_url' => ['required', 'url', 'max:2048', new CallbackUrlPolicy()],
+        ], [
+            'name.unique' => 'A client system with this name already exists.',
         ]);
 
         try {
@@ -155,6 +183,7 @@ class ClientSystemsManager extends Component
                 'action' => 'create_client_system',
                 'description' => "Created client system: {$this->name}",
                 'details' => json_encode([
+                    'client_name' => $this->name,
                     'client_system_name' => $this->name,
                     'callback_url' => $this->callback_url,
                     'client_id' => $clientId,
@@ -184,7 +213,8 @@ class ClientSystemsManager extends Component
             $this->dispatch('$refresh');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to create client system: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to create client system. Please try again.', 'error');
         }
     }
 
@@ -200,6 +230,7 @@ class ClientSystemsManager extends Component
                     ->where('id', $clientSystem['id'])
                     ->update([
                         'credentials_shown' => true,
+                        'credentials_viewed' => true,
                         'credentials_viewed_at' => now(),
                         'credentials_viewed_by' => (int)session('user_id'),
                         'updated_at' => now()
@@ -212,6 +243,8 @@ class ClientSystemsManager extends Component
                     'action' => 'credentials_viewed',
                     'description' => 'Client system credentials marked as viewed',
                     'details' => json_encode([
+                        'client_name' => $clientSystem['name'],
+                        'client_id' => $clientSystem['client_id'],
                         'viewed_at' => now(),
                         'security_note' => 'Credentials will no longer be accessible'
                     ]),
@@ -256,12 +289,27 @@ class ClientSystemsManager extends Component
     {
         $this->authorizeAdmin();
 
+        $this->editName = trim((string) $this->editName);
+        $this->editCallbackUrl = trim((string) $this->editCallbackUrl);
+
         $this->validate([
-            'editName' => 'required|string|max:255',
+            'editName' => ['required', 'string', 'max:255', $this->uniqueNameRule($this->editingSystemId)],
             'editDescription' => 'nullable|string|max:500',
-            'editCallbackUrl' => 'required|url',
+            'editCallbackUrl' => ['required', 'url', 'max:2048', new CallbackUrlPolicy()],
             'editStatus' => 'required|in:active,inactive',
+        ], [
+            'editName.unique' => 'A client system with this name already exists.',
         ]);
+
+        $existing = DB::table('cas_admin.client_systems')->where('id', $this->editingSystemId)->first();
+
+        if (! $existing) {
+            $this->cancelEdit();
+            $this->loadClientSystems();
+            $this->showMessage('Client system no longer exists.', 'error');
+
+            return;
+        }
 
         try {
             $updateData = [
@@ -282,7 +330,11 @@ class ClientSystemsManager extends Component
                 'event_type' => 'client_system_updated',
                 'action' => 'update_client_system',
                 'description' => "Updated client system: {$this->editName}",
-                'details' => json_encode($updateData),
+                'details' => json_encode($updateData + [
+                    'client_name' => $this->editName,
+                    'client_id' => $existing->client_id,
+                    'previous_name' => $existing->name,
+                ]),
                 'success' => true,
                 'ip_address' => request()->ip(),
                 'user_agent' => request()->userAgent(),
@@ -298,7 +350,8 @@ class ClientSystemsManager extends Component
             $this->showMessage('Client system updated successfully', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to update client system: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to update client system. Please try again.', 'error');
         }
     }
 
@@ -313,8 +366,16 @@ class ClientSystemsManager extends Component
         $this->processing = true;
 
         try {
-            $system = collect($this->clientSystems)->firstWhere('id', $systemId);
-            $newIsActive = !$system['is_active'];
+            $system = (array) (DB::table('cas_admin.client_systems')->where('id', $systemId)->first() ?? []);
+
+            if (! $system) {
+                $this->loadClientSystems();
+                $this->showMessage('Client system no longer exists.', 'error');
+
+                return;
+            }
+
+            $newIsActive = ! $system['is_active'];
             $statusText = $newIsActive ? 'activated' : 'deactivated';
 
             DB::table('cas_admin.client_systems')
@@ -331,7 +392,9 @@ class ClientSystemsManager extends Component
                 'action' => 'toggle_status',
                 'description' => "Client system {$statusText}: {$system['name']}",
                 'details' => json_encode([
-                    'previous_status' => $system['is_active'],
+                    'client_name' => $system['name'],
+                    'client_id' => $system['client_id'],
+                    'previous_status' => (bool) $system['is_active'],
                     'new_status' => $newIsActive,
                     'changed_at' => now()
                 ]),
@@ -349,7 +412,8 @@ class ClientSystemsManager extends Component
             $this->showMessage("Client system {$statusText}", 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to toggle status: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to change status. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
@@ -370,8 +434,12 @@ class ClientSystemsManager extends Component
     {
         $this->authorizeAdmin();
 
+        $this->regenerateReason = trim((string) $this->regenerateReason);
+
         $this->validate([
-            'regenerateReason' => 'required|string|max:500',
+            'regenerateReason' => 'required|string|min:10|max:500',
+        ], [
+            'regenerateReason.min' => 'Please give a meaningful reason (at least 10 characters).',
         ]);
 
         try {
@@ -405,6 +473,8 @@ class ClientSystemsManager extends Component
                 'action' => 'credentials_regenerated',
                 'description' => "Client system credentials regenerated: {$clientSystem->name}",
                 'details' => json_encode([
+                    'client_name' => $clientSystem->name,
+                    'client_id' => $clientSystem->client_id,
                     'reason' => $this->regenerateReason,
                     'regenerated_at' => now(),
                     'all_tokens_invalidated' => true,
@@ -433,59 +503,173 @@ class ClientSystemsManager extends Component
             $this->dispatch('$refresh');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to regenerate credentials: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to regenerate credentials. Please try again.', 'error');
         }
     }
 
-    public function deleteClientSystem($systemId)
+    /**
+     * Step 1: open a confirmation dialog naming the exact client and showing
+     * the impact. Nothing is deleted here.
+     */
+    public function startDelete($systemId)
     {
         $this->authorizeAdmin();
 
-        if ($this->processing) {
+        $system = DB::table('cas_admin.client_systems')->where('id', $systemId)->first();
+
+        if (! $system) {
+            $this->loadClientSystems();
+            $this->showMessage('Client system no longer exists.', 'error');
+
+            return;
+        }
+
+        $this->deleteSystemId = $system->id;
+        $this->deleteSystem = [
+            'name' => $system->name,
+            'client_id' => $system->client_id,
+            'callback_url' => $system->callback_url,
+            'is_active' => (bool) $system->is_active,
+            'active_tokens' => DB::table('cas_user.sso_tokens')
+                ->where('client_system_id', $system->id)
+                ->where('is_active', true)
+                ->where('expires_at', '>', now())
+                ->count(),
+            'linked_users' => DB::table('cas_user.user_client_links')
+                ->where('client_system_id', $system->id)
+                ->count(),
+        ];
+        $this->deleteConfirmName = '';
+        $this->resetErrorBag('deleteConfirmName');
+        $this->showDeleteModal = true;
+    }
+
+    /**
+     * Step 2: delete only after the admin types the exact client name.
+     */
+    public function confirmDelete()
+    {
+        $this->authorizeAdmin();
+
+        if ($this->processing || ! $this->deleteSystemId) {
+            return;
+        }
+
+        if (trim((string) $this->deleteConfirmName) !== $this->deleteSystem['name']) {
+            $this->addError('deleteConfirmName', 'Type the client name exactly as shown to confirm.');
+
             return;
         }
 
         $this->processing = true;
 
         try {
-            $system = collect($this->clientSystems)->firstWhere('id', $systemId);
+            $system = DB::table('cas_admin.client_systems')->where('id', $this->deleteSystemId)->first();
 
-            if (!$system) {
-                $this->showMessage('Client system not found', 'error');
+            if (! $system) {
+                $this->cancelDelete();
+                $this->loadClientSystems();
+                $this->showMessage('Client system no longer exists.', 'error');
+
                 return;
             }
 
-            DB::table('cas_audit.audit_logs')->insert([
-                'user_id' => session('user_id'),
-                'client_system_id' => $systemId,
-                'event_type' => 'client_system_deleted',
-                'action' => 'delete_client_system',
-                'description' => "Deleted client system: {$system['name']}",
-                'details' => json_encode([
-                    'deleted_system' => $system
-                ]),
-                'success' => true,
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
+            DB::transaction(function () use ($system) {
+                // Audit first, with the name and immutable client_id, because
+                // the FK on audit_logs.client_system_id is ON DELETE SET NULL.
+                DB::table('cas_audit.audit_logs')->insert([
+                    'user_id' => session('user_id'),
+                    'client_system_id' => $system->id,
+                    'event_type' => 'client_system_deleted',
+                    'action' => 'delete_client_system',
+                    'description' => "Deleted client system: {$system->name} ({$system->client_id})",
+                    'details' => json_encode([
+                        'client_name' => $system->name,
+                        'client_id' => $system->client_id,
+                        'callback_url' => $system->callback_url,
+                        'was_active' => (bool) $system->is_active,
+                        'active_tokens_revoked' => $this->deleteSystem['active_tokens'] ?? 0,
+                        'linked_users_removed' => $this->deleteSystem['linked_users'] ?? 0,
+                    ]),
+                    'success' => true,
+                    'ip_address' => request()->ip(),
+                    'user_agent' => request()->userAgent(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
 
-            DB::table('cas_admin.client_systems')
-                ->where('id', $systemId)
-                ->delete();
+                DB::table('cas_admin.client_systems')->where('id', $system->id)->delete();
+            });
 
+            $name = $system->name;
+            $this->cancelDelete();
             $this->loadClientSystems();
-
             $this->dispatch('$refresh');
-
-            $this->showMessage('Client system deleted successfully', 'success');
-
+            $this->showMessage("Client system \"{$name}\" deleted", 'success');
         } catch (\Exception $e) {
-            $this->showMessage('Failed to delete client system: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to delete client system. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
+    }
+
+    public function cancelDelete()
+    {
+        $this->showDeleteModal = false;
+        $this->deleteSystemId = null;
+        $this->deleteSystem = [];
+        $this->deleteConfirmName = '';
+        $this->resetErrorBag('deleteConfirmName');
+    }
+
+    /**
+     * Client systems matching the search box and status filter.
+     */
+    public function getFilteredClientSystemsProperty(): array
+    {
+        $term = mb_strtolower(trim((string) $this->search));
+
+        return array_values(array_filter($this->clientSystems, function ($system) use ($term) {
+            if ($this->statusFilter === 'active' && ! $system['is_active']) {
+                return false;
+            }
+            if ($this->statusFilter === 'inactive' && $system['is_active']) {
+                return false;
+            }
+            if ($term === '') {
+                return true;
+            }
+
+            foreach (['name', 'client_id', 'callback_url', 'description'] as $field) {
+                if (str_contains(mb_strtolower((string) ($system[$field] ?? '')), $term)) {
+                    return true;
+                }
+            }
+
+            return false;
+        }));
+    }
+
+    public function clearFilters()
+    {
+        $this->search = '';
+        $this->statusFilter = 'all';
+    }
+
+    private function uniqueNameRule($ignoreId = null)
+    {
+        return function ($attribute, $value, $fail) use ($ignoreId) {
+            $exists = DB::table('cas_admin.client_systems')
+                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $value))])
+                ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
+                ->exists();
+
+            if ($exists) {
+                $fail('A client system with this name already exists.');
+            }
+        };
     }
 
     public function resetCreateForm()
@@ -505,9 +689,10 @@ class ClientSystemsManager extends Component
     {
         $this->editingSystemId = null;
         $this->editName = '';
-        $this->editDomain = '';
+        $this->editDescription = '';
         $this->editCallbackUrl = '';
-        $this->editStatus = '';
+        $this->editStatus = 'active';
+        $this->resetErrorBag();
     }
 
     public function cancelRegenerate()

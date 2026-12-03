@@ -65,25 +65,31 @@
     <div class="p-6 border-b border-[var(--color-line)]">
         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
-                <label class="os-label">Search users</label>
+                <label for="user-search" class="os-label">Search users</label>
                 <div class="relative">
-                    <input type="text" wire:model.live="search" placeholder="Search by username, email, or name..." class="os-input">
+                    <input id="user-search" type="search" wire:model.live.debounce.300ms="search" maxlength="255"
+                           placeholder="Search by username, email, or name..." class="os-input">
                 </div>
             </div>
 
             <div>
-                <label class="os-label">Filter by role</label>
-                <select wire:model.live="roleFilter" class="os-input">
+                <label for="user-role-filter" class="os-label">Filter by role</label>
+                <select id="user-role-filter" wire:model.live="roleFilter" class="os-input">
                     <option value="">All roles</option>
                     <option value="admin">Admin</option>
                     <option value="user">User</option>
                 </select>
             </div>
 
-            <div class="flex items-end">
-                <div class="text-sm text-[var(--color-muted)]">
+            <div class="flex items-end justify-between gap-3">
+                <div class="text-sm text-[var(--color-muted)]" aria-live="polite">
                     <span class="font-semibold text-[var(--color-ink)]">{{ $users->total() }}</span> user(s) found
                 </div>
+                @if($hasFilters)
+                    <button type="button" wire:click="clearFilters" class="os-btn os-btn-ghost">
+                        <i class="fa-solid fa-xmark text-xs"></i> Clear filters
+                    </button>
+                @endif
             </div>
         </div>
     </div>
@@ -160,6 +166,9 @@
                                 </span>
                                 <p class="text-base font-medium text-[var(--color-ink)]">No users found</p>
                                 <p class="text-sm">Try adjusting your search criteria</p>
+                                @if($hasFilters)
+                                    <button type="button" wire:click="clearFilters" class="mt-3 text-sm font-medium text-[var(--color-accent)]">Clear filters</button>
+                                @endif
                             </div>
                         </td>
                     </tr>
@@ -193,50 +202,64 @@
                     </button>
                 </div>
 
-                <form wire:submit.prevent="createUser" class="space-y-4">
+                <form wire:submit.prevent="createUser" class="space-y-4" novalidate>
                     <div>
-                        <label class="os-label">Username</label>
-                        <input type="text" wire:model="username" class="os-input">
+                        <label class="os-label" for="create-username">Username</label>
+                        <input id="create-username" type="text" wire:model="username" required minlength="3" maxlength="{{ \App\Livewire\Admin\UsersComponent::USERNAME_MAX }}" autocomplete="off" autocapitalize="none" spellcheck="false" class="os-input">
                         @error('username') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                     </div>
 
                     <div>
-                        <label class="os-label">Email</label>
-                        <input type="email" wire:model="email" class="os-input">
+                        <label class="os-label" for="create-email">Email</label>
+                        <input id="create-email" type="email" wire:model="email" required maxlength="{{ \App\Livewire\Admin\UsersComponent::EMAIL_MAX }}" autocomplete="off" class="os-input">
                         @error('email') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                     </div>
 
                     <div class="grid grid-cols-2 gap-4">
                         <div>
-                            <label class="os-label">First name</label>
-                            <input type="text" wire:model="first_name" class="os-input">
+                            <label class="os-label" for="create-first-name">First name</label>
+                            <input id="create-first-name" type="text" wire:model="first_name" maxlength="{{ \App\Livewire\Admin\UsersComponent::NAME_MAX }}" class="os-input">
                             @error('first_name') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
                         <div>
-                            <label class="os-label">Last name</label>
-                            <input type="text" wire:model="last_name" class="os-input">
+                            <label class="os-label" for="create-last-name">Last name</label>
+                            <input id="create-last-name" type="text" wire:model="last_name" maxlength="{{ \App\Livewire\Admin\UsersComponent::NAME_MAX }}" class="os-input">
                             @error('last_name') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
                     </div>
 
                     <div>
-                        <label class="os-label">Role</label>
-                        <select wire:model="role" class="os-input">
+                        <label class="os-label" for="create-role">Role</label>
+                        <select id="create-role" wire:model="role" class="os-input">
                             <option value="user">User</option>
                             <option value="admin">Admin</option>
                         </select>
                         @error('role') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                     </div>
 
-                    <div>
-                        <label class="os-label">Password</label>
-                        <input type="password" wire:model="password" class="os-input">
+                    <div x-data="{ show: false }">
+                        <label class="os-label" for="create-password">Password</label>
+                        <div class="relative">
+                            <input id="create-password" :type="show ? 'text' : 'password'" type="password" wire:model="password" required minlength="8" maxlength="{{ \App\Livewire\Admin\UsersComponent::PASSWORD_MAX }}" autocomplete="new-password" class="os-input pr-11">
+                            <button type="button" @click="show = !show" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-faint)] hover:text-[var(--color-ink-2)]"
+                                    :aria-label="show ? 'Hide password' : 'Show password'" aria-label="Show password">
+                                <i class="fa-regular" :class="show ? 'fa-eye-slash' : 'fa-eye'"></i>
+                            </button>
+                        </div>
+                        <p class="mt-1 text-xs text-[var(--color-muted)]">At least 8 characters with upper- and lowercase letters, a number and a symbol.</p>
                         @error('password') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                     </div>
 
-                    <div>
-                        <label class="os-label">Confirm password</label>
-                        <input type="password" wire:model="password_confirmation" class="os-input">
+                    <div x-data="{ show: false }">
+                        <label class="os-label" for="create-password-confirm">Confirm password</label>
+                        <div class="relative">
+                            <input id="create-password-confirm" :type="show ? 'text' : 'password'" type="password" wire:model="password_confirmation" required minlength="8" maxlength="{{ \App\Livewire\Admin\UsersComponent::PASSWORD_MAX }}" autocomplete="new-password" class="os-input pr-11">
+                            <button type="button" @click="show = !show" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-faint)] hover:text-[var(--color-ink-2)]"
+                                    :aria-label="show ? 'Hide password' : 'Show password'" aria-label="Show password">
+                                <i class="fa-regular" :class="show ? 'fa-eye-slash' : 'fa-eye'"></i>
+                            </button>
+                        </div>
+                        @error('password_confirmation') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                     </div>
 
                     <div class="flex justify-end gap-3 pt-2">
@@ -277,57 +300,70 @@
                         </button>
                     </div>
 
-                    <form wire:submit.prevent="updateUser" class="space-y-4">
+                    <form wire:submit.prevent="updateUser" class="space-y-4" novalidate>
                         <div>
-                            <label class="os-label">Username</label>
-                            <input type="text" wire:model="username" class="os-input">
+                            <label class="os-label" for="edit-username">Username</label>
+                            <input id="edit-username" type="text" wire:model="username" required maxlength="{{ \App\Livewire\Admin\UsersComponent::USERNAME_MAX }}" autocomplete="off" autocapitalize="none" spellcheck="false" class="os-input">
                             @error('username') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
 
                         <div>
-                            <label class="os-label">Email</label>
-                            <input type="email" wire:model="email" class="os-input">
+                            <label class="os-label" for="edit-email">Email</label>
+                            <input id="edit-email" type="email" wire:model="email" required maxlength="{{ \App\Livewire\Admin\UsersComponent::EMAIL_MAX }}" autocomplete="off" class="os-input">
                             @error('email') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
 
                         <div class="grid grid-cols-2 gap-4">
                             <div>
-                                <label class="os-label">First name</label>
-                                <input type="text" wire:model="first_name" class="os-input">
+                                <label class="os-label" for="edit-first-name">First name</label>
+                                <input id="edit-first-name" type="text" wire:model="first_name" maxlength="{{ \App\Livewire\Admin\UsersComponent::NAME_MAX }}" class="os-input">
                                 @error('first_name') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                             </div>
                             <div>
-                                <label class="os-label">Last name</label>
-                                <input type="text" wire:model="last_name" class="os-input">
+                                <label class="os-label" for="edit-last-name">Last name</label>
+                                <input id="edit-last-name" type="text" wire:model="last_name" maxlength="{{ \App\Livewire\Admin\UsersComponent::NAME_MAX }}" class="os-input">
                                 @error('last_name') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                             </div>
                         </div>
 
                         <div>
-                            <label class="os-label">Role</label>
-                            <select wire:model="role" class="os-input">
+                            <label class="os-label" for="edit-role">Role</label>
+                            <select id="edit-role" wire:model="role" class="os-input">
                                 <option value="user">User</option>
                                 <option value="admin">Admin</option>
                             </select>
                             @error('role') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
 
-                        <div>
-                            <label class="os-label">New password (leave blank to keep current)</label>
-                            <input type="password" wire:model="password" class="os-input">
+                        <div x-data="{ show: false }">
+                        <label class="os-label" for="edit-password">New password (leave blank to keep current)</label>
+                        <div class="relative">
+                            <input id="edit-password" :type="show ? 'text' : 'password'" type="password" wire:model="password"  maxlength="{{ \App\Livewire\Admin\UsersComponent::PASSWORD_MAX }}" autocomplete="new-password" class="os-input pr-11">
+                            <button type="button" @click="show = !show" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-faint)] hover:text-[var(--color-ink-2)]"
+                                    :aria-label="show ? 'Hide password' : 'Show password'" aria-label="Show password">
+                                <i class="fa-regular" :class="show ? 'fa-eye-slash' : 'fa-eye'"></i>
+                            </button>
+                        </div>
+                        <p class="mt-1 text-xs text-[var(--color-muted)]">At least 8 characters with upper- and lowercase letters, a number and a symbol.</p>
                             @error('password') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
 
-                        <div>
-                            <label class="os-label">Confirm new password</label>
-                            <input type="password" wire:model="password_confirmation" class="os-input">
+                        <div x-data="{ show: false }">
+                        <label class="os-label" for="edit-password-confirm">Confirm new password</label>
+                        <div class="relative">
+                            <input id="edit-password-confirm" :type="show ? 'text' : 'password'" type="password" wire:model="password_confirmation"  maxlength="{{ \App\Livewire\Admin\UsersComponent::PASSWORD_MAX }}" autocomplete="new-password" class="os-input pr-11">
+                            <button type="button" @click="show = !show" class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-faint)] hover:text-[var(--color-ink-2)]"
+                                    :aria-label="show ? 'Hide password' : 'Show password'" aria-label="Show password">
+                                <i class="fa-regular" :class="show ? 'fa-eye-slash' : 'fa-eye'"></i>
+                            </button>
+                        </div>
                         </div>
 
                         <div class="flex justify-end gap-3 pt-2">
                             <button type="button" wire:click="closeModals" class="os-btn os-btn-secondary">
                                 Cancel
                             </button>
-                            <button type="submit" class="os-btn os-btn-primary">
+                            <button type="submit" wire:loading.attr="disabled" wire:target="updateUser" class="os-btn os-btn-primary disabled:opacity-50">
                                 Update user
                             </button>
                         </div>
@@ -353,7 +389,8 @@
                         <i class="fa-solid fa-triangle-exclamation"></i>
                     </span>
                     <h3 class="text-lg font-semibold tracking-tight mb-2">Delete user</h3>
-                    <p class="text-sm text-[var(--color-muted)] mb-6">Are you sure you want to delete this user? This action cannot be undone.</p>
+                    <p class="text-sm text-[var(--color-muted)] mb-2">Delete <strong class="text-[var(--color-ink)]">{{ $username }}</strong> ({{ $email }})?</p>
+                    <p class="text-sm text-[var(--color-muted)] mb-6">Their linked systems and sessions are removed. This action cannot be undone.</p>
                     <div class="flex justify-center gap-3">
                         <button wire:click="closeModals"
                                 wire:loading.attr="disabled"
