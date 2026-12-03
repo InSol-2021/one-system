@@ -10,30 +10,10 @@ use Illuminate\Support\Facades\Log;
 
 class AuthService
 {
-    public function login($loginInput, $password, $request)
+    public function login($loginInput, $password, $request, bool $remember = false)
     {
-        $user = null;
-        if (filter_var($loginInput, FILTER_VALIDATE_EMAIL)) {
-            $user = User::where('email', $loginInput)
-                ->where('is_active', true)
-                ->first();
-        } else {
-            $user = User::where('username', $loginInput)
-                ->where('is_active', true)
-                ->first();
-        }
-
-        if (!$user) {
-            // Try lenient search. Group the OR so the is_active=true filter
-            // applies to BOTH identifiers; otherwise an inactive account whose
-            // email matches could still log in.
-            $user = User::where('is_active', true)
-                ->where(function ($query) use ($loginInput) {
-                    $query->where('email', $loginInput)
-                        ->orWhere('username', $loginInput);
-                })
-                ->first();
-        }
+        $loginInput = trim((string) $loginInput);
+        $user = $this->findActiveUser($loginInput);
 
         if ($user && $this->verifyPassword($password, $user->password)) {
             // Check for 2FA
@@ -42,35 +22,82 @@ class AuthService
                     'temp_user_id' => $user->id,
                     'temp_username' => $user->username,
                     'temp_role' => $user->role,
+                    'temp_remember' => $remember,
                     '2fa_required' => true
                 ]);
 
                 return ['status' => '2fa_required'];
             }
 
-            $this->completeLogin($user, $request);
+            $this->completeLogin($user, $request, $remember);
 
             return ['status' => 'success', 'user' => $user];
         }
 
+        // Record every failed credential check as a "login" event so the
+        // Dashboard failure count and success rate reflect reality.
+        AuditLog::record([
+            'user_id' => $user?->id,
+            'event_type' => 'login',
+            'action' => 'user_login_failed',
+            'description' => 'Failed sign-in attempt',
+            'details' => ['login' => mb_substr(mb_strtolower($loginInput), 0, 255)],
+            'success' => false,
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
         return ['status' => 'failed'];
     }
 
-    public function completeLogin(User $user, $request)
+    /**
+     * Resolve an active user by username or email.
+     *
+     * An exact match wins; otherwise fall back to a case-insensitive match so
+     * "User" and "user" (or a mixed-case email) resolve to the same account.
+     * The is_active filter applies to every branch.
+     */
+    public function findActiveUser(string $loginInput): ?User
+    {
+        if ($loginInput === '') {
+            return null;
+        }
+
+        $column = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+
+        $user = User::where('is_active', true)->where($column, $loginInput)->first();
+
+        if (! $user) {
+            $lower = mb_strtolower($loginInput);
+            $user = User::where('is_active', true)
+                ->where(function ($query) use ($lower) {
+                    $query->whereRaw('LOWER(email) = ?', [$lower])
+                        ->orWhereRaw('LOWER(username) = ?', [$lower]);
+                })
+                ->orderBy('id')
+                ->first();
+        }
+
+        return $user;
+    }
+
+    public function completeLogin(User $user, $request, bool $remember = false)
     {
         $user->update(['last_login' => now()]);
 
         // Prevent session fixation: rotate the session id (and CSRF token)
         // immediately after successful credential verification, before
         // populating the authenticated identity into the session.
-        $request->session()->regenerate();
-        $request->session()->regenerateToken();
+        if ($request->hasSession()) {
+            $request->session()->regenerate();
+            $request->session()->regenerateToken();
+        }
 
-        Auth::login($user);
+        Auth::login($user, $remember && $this->supportsRememberMe());
 
         session(['user_id' => $user->id, 'username' => $user->username, 'role' => $user->role]);
 
-        AuditLog::create([
+        AuditLog::record([
             'user_id' => $user->id,
             'event_type' => 'login',
             'action' => 'user_login',
@@ -125,6 +152,13 @@ class AuthService
 
         Auth::logout();
         session()->flush();
+    }
+
+    private function supportsRememberMe(): bool
+    {
+        static $supported = null;
+
+        return $supported ??= \Illuminate\Support\Facades\Schema::hasColumn('cas_user.users', 'remember_token');
     }
 
     private function verifyPassword($password, $hash)

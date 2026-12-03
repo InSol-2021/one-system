@@ -11,7 +11,10 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
-    {!! RecaptchaV3::initJs() !!}
+    @php($recaptcha = app(\App\Services\RecaptchaVerifier::class))
+    @if ($recaptcha->enabled())
+        <script src="{{ rtrim(config('recaptchav3.origin'), '/') }}/api.js?render={{ urlencode($recaptcha->siteKey()) }}" async defer></script>
+    @endif
 </head>
 <body class="min-h-screen">
     <div class="grid min-h-screen lg:grid-cols-2">
@@ -78,13 +81,16 @@
                     </div>
                 @endif
 
-                <form action="{{ route('login.post') }}" method="POST" id="login-form" class="mt-7 space-y-5">
+                <form action="{{ route('login.post') }}" method="POST" id="login-form" class="mt-7 space-y-5" novalidate
+                      data-recaptcha-key="{{ $recaptcha->enabled() ? $recaptcha->siteKey() : '' }}">
                     @csrf
-                    {!! RecaptchaV3::field('login') !!}
+                    <input type="hidden" name="g-recaptcha-response" id="g-recaptcha-response">
 
                     <div>
                         <label for="login" class="os-label">Username or email</label>
                         <input id="login" name="login" type="text" required autofocus
+                               maxlength="{{ \App\Http\Requests\LoginRequest::LOGIN_MAX }}"
+                               autocomplete="username" autocapitalize="none" spellcheck="false"
                                class="os-input" placeholder="you@example.com" value="{{ old('login') }}">
                     </div>
 
@@ -95,6 +101,8 @@
                         </div>
                         <div class="relative">
                             <input id="password" name="password" type="password" required
+                                   maxlength="{{ \App\Http\Requests\LoginRequest::PASSWORD_MAX }}"
+                                   autocomplete="current-password"
                                    class="os-input pr-11" placeholder="Enter your password">
                             <button type="button" id="toggle-password"
                                     class="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--color-faint)] hover:text-[var(--color-ink-2)]"
@@ -105,19 +113,23 @@
                     </div>
 
                     <label class="flex items-center gap-2 text-sm text-[var(--color-ink-2)]">
-                        <input id="remember" name="remember" type="checkbox"
+                        <input id="remember" name="remember" type="checkbox" value="1" @checked(old('remember'))
                                class="h-4 w-4 rounded border-[var(--color-line-strong)] text-[var(--color-accent)] focus:ring-[var(--color-accent)]">
                         Remember me
                     </label>
 
-                    <button type="submit" class="os-btn os-btn-primary os-btn-block os-btn-lg">Sign in</button>
+                    <button type="submit" id="login-submit" class="os-btn os-btn-primary os-btn-block os-btn-lg">
+                        <span id="login-submit-label">Sign in</span>
+                    </button>
                 </form>
 
+                @if ($recaptcha->enabled())
                 <p class="mt-5 text-center text-xs text-[var(--color-faint)]">
                     Protected by reCAPTCHA ·
                     <a href="https://policies.google.com/privacy" class="hover:text-[var(--color-muted)]">Privacy</a> ·
                     <a href="https://policies.google.com/terms" class="hover:text-[var(--color-muted)]">Terms</a>
                 </p>
+                @endif
 
                 <div class="mt-6 border-t border-[var(--color-line)] pt-6 text-center">
                     <a href="{{ route('docs') }}" class="inline-flex items-center gap-1.5 text-sm text-[var(--color-muted)] hover:text-[var(--color-accent)]">
@@ -141,6 +153,75 @@
                     btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
                 });
             }
+
+            // Single, controlled submit path for both the button and the
+            // Enter key: validate required fields, fetch a fresh reCAPTCHA
+            // token (they expire after two minutes), then submit exactly once.
+            var form = document.getElementById('login-form');
+            var submit = document.getElementById('login-submit');
+            var label = document.getElementById('login-submit-label');
+            var tokenField = document.getElementById('g-recaptcha-response');
+            var siteKey = form.getAttribute('data-recaptcha-key');
+            var submitting = false;
+
+            function release() {
+                submitting = false;
+                submit.disabled = false;
+                label.textContent = 'Sign in';
+            }
+
+            form.addEventListener('submit', function (event) {
+                event.preventDefault();
+                if (submitting) return;
+
+                var login = document.getElementById('login');
+                login.value = login.value.trim();
+                if (!form.checkValidity()) {
+                    var firstInvalid = form.querySelector(':invalid');
+                    form.reportValidity();
+                    if (firstInvalid) firstInvalid.focus();
+                    return;
+                }
+
+                submitting = true;
+                submit.disabled = true;
+                label.textContent = 'Signing in…';
+
+                if (!siteKey) {
+                    form.submit();
+                    return;
+                }
+
+                if (!window.grecaptcha || !window.grecaptcha.ready) {
+                    // Script blocked or failed to load: submit without a token
+                    // and let the server reject it with a clear message.
+                    form.submit();
+                    return;
+                }
+
+                var done = false;
+                var fallback = setTimeout(function () {
+                    if (!done) { done = true; form.submit(); }
+                }, 8000);
+
+                window.grecaptcha.ready(function () {
+                    window.grecaptcha.execute(siteKey, { action: 'login' }).then(function (token) {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(fallback);
+                        tokenField.value = token;
+                        form.submit();
+                    }, function () {
+                        if (done) return;
+                        done = true;
+                        clearTimeout(fallback);
+                        form.submit();
+                    });
+                });
+            });
+
+            // Restore the button if the page is shown again from the bfcache.
+            window.addEventListener('pageshow', function (e) { if (e.persisted) release(); });
         })();
     </script>
 </body>

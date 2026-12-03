@@ -11,82 +11,95 @@ use Symfony\Component\HttpFoundation\Response;
 
 class AccountLockoutMiddleware
 {
+    public const MAX_ATTEMPTS = 5;
+    public const ATTEMPT_WINDOW_SECONDS = 900;
+    public const LOCKOUT_MINUTES = 30;
+
     /**
-     * Handle an incoming request.
+     * Lock an identifier for LOCKOUT_MINUTES after MAX_ATTEMPTS failed logins
+     * within ATTEMPT_WINDOW_SECONDS.
      *
-     * Implements account lockout after 5 failed attempts within 15 minutes
+     * The individual failed attempt is audited by AuthService (event_type
+     * "login", success=false) so it is counted on the Dashboard; this
+     * middleware only records the lockout events themselves.
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // Key on the actual login identifier the user submitted (the web flow
-        // posts `login`); fall back to email/username so every auth entry
-        // point is covered.
         $identifier = $request->input('login')
             ?? $request->input('email')
             ?? $request->input('username');
-        $ip = $request->ip();
 
-        if (!$identifier) {
+        if (! is_string($identifier) || trim($identifier) === '') {
             return $next($request);
         }
 
-        $identifierKey = mb_strtolower(trim((string) $identifier));
+        $identifierKey = self::normalize($identifier);
         $lockoutKey = 'account-lockout:' . $identifierKey;
         $attemptsKey = 'failed-attempts:' . $identifierKey;
+        $ip = $request->ip();
 
         if (Cache::has($lockoutKey)) {
             $lockoutUntil = Cache::get($lockoutKey);
-            $remainingMinutes = ceil((strtotime($lockoutUntil) - time()) / 60);
+            $remainingMinutes = max(1, (int) ceil((strtotime($lockoutUntil) - time()) / 60));
 
-            AuditLog::create([
-                'user_id' => null,
+            AuditLog::record([
+                'event_type' => 'account_locked',
                 'action' => 'login_attempt_while_locked',
-                'details' => json_encode([
+                'description' => 'Sign-in attempt while account was temporarily locked',
+                'details' => [
                     'login' => $identifierKey,
-                    'ip_address' => $ip,
                     'lockout_until' => $lockoutUntil,
-                    'remaining_minutes' => $remainingMinutes
-                ]),
+                    'remaining_minutes' => $remainingMinutes,
+                ],
+                'success' => false,
                 'ip_address' => $ip,
-                'created_at' => now()
+                'user_agent' => $request->userAgent(),
             ]);
 
-            return response()->json([
-                'error' => "Account temporarily locked due to multiple failed login attempts. Please try again in {$remainingMinutes} minutes.",
-                'lockout_until' => $lockoutUntil,
-                'remaining_minutes' => $remainingMinutes
-            ], 423);
+            $message = "Too many failed sign-in attempts. Please try again in {$remainingMinutes} minute(s).";
+
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'error' => $message,
+                    'remaining_minutes' => $remainingMinutes,
+                ], 423);
+            }
+
+            return redirect()->route('login')
+                ->withErrors(['error' => $message])
+                ->withInput($request->only('login'));
         }
 
         $response = $next($request);
 
-        if ($this->isFailedLogin($response)) {
-            $this->handleFailedAttempt($identifierKey, $ip);
-        } else {
+        if (self::isFailedLogin($response)) {
+            $this->handleFailedAttempt($identifierKey, $request);
+        } elseif ($response->isRedirection() || $response->isSuccessful()) {
             Cache::forget($attemptsKey);
         }
 
         return $response;
     }
 
+    public static function normalize(string $identifier): string
+    {
+        return mb_strtolower(trim($identifier));
+    }
+
     /**
-     * Detect a failed login from the actual auth outcome rather than relying
-     * solely on a 401 status or a specific JSON error string.
+     * Detect a failed credential check from the auth outcome.
      *
      * - API/JSON flow: failure returns HTTP 401.
-     * - Web flow: failure is a 3xx redirect carrying an `error` validation bag
-     *   (success redirects to a dashboard with no error bag).
+     * - Web flow: failure is a redirect carrying the "error" bag.
+     * Validation failures (missing fields, bad captcha) use other keys and
+     * are deliberately not counted as credential failures.
      */
-    private function isFailedLogin(Response $response): bool
+    public static function isFailedLogin(Response $response): bool
     {
         $status = $response->getStatusCode();
 
         if ($status === 401) {
             return true;
-        }
-
-        if ($status >= 200 && $status < 300) {
-            return false;
         }
 
         if ($status >= 300 && $status < 400) {
@@ -98,55 +111,42 @@ class AccountLockoutMiddleware
         return false;
     }
 
-    /**
-     * Handle a failed login attempt, keyed on the login identifier.
-     */
-    private function handleFailedAttempt(string $identifier, string $ip): void
+    private function handleFailedAttempt(string $identifier, Request $request): void
     {
         $attemptsKey = 'failed-attempts:' . $identifier;
         $lockoutKey = 'account-lockout:' . $identifier;
 
-        $attempts = Cache::get($attemptsKey, 0) + 1;
-        Cache::put($attemptsKey, $attempts, 900);
+        $attempts = (int) Cache::get($attemptsKey, 0) + 1;
+        Cache::put($attemptsKey, $attempts, self::ATTEMPT_WINDOW_SECONDS);
 
-        if ($attempts >= 5) {
-            $lockoutUntil = now()->addMinutes(30)->toDateTimeString();
-            Cache::put($lockoutKey, $lockoutUntil, 1800);
-            Cache::forget($attemptsKey);
-
-            AuditLog::create([
-                'user_id' => null,
-                'action' => 'account_locked_failed_attempts',
-                'details' => json_encode([
-                    'login' => $identifier,
-                    'ip_address' => $ip,
-                    'failed_attempts' => $attempts,
-                    'lockout_until' => $lockoutUntil,
-                    'lockout_duration_minutes' => 30
-                ]),
-                'ip_address' => $ip,
-                'created_at' => now()
-            ]);
-
-            Log::warning("Account locked for excessive failed login attempts", [
-                'login' => $identifier,
-                'ip_address' => $ip,
-                'attempts' => $attempts,
-                'lockout_until' => $lockoutUntil
-            ]);
-        } else {
-            AuditLog::create([
-                'user_id' => null,
-                'action' => 'login_failed_attempt',
-                'details' => json_encode([
-                    'login' => $identifier,
-                    'ip_address' => $ip,
-                    'attempt_number' => $attempts,
-                    'remaining_attempts' => 5 - $attempts
-                ]),
-                'ip_address' => $ip,
-                'created_at' => now()
-            ]);
+        if ($attempts < self::MAX_ATTEMPTS) {
+            return;
         }
+
+        $lockoutUntil = now()->addMinutes(self::LOCKOUT_MINUTES)->toDateTimeString();
+        Cache::put($lockoutKey, $lockoutUntil, self::LOCKOUT_MINUTES * 60);
+        Cache::forget($attemptsKey);
+
+        AuditLog::record([
+            'event_type' => 'account_locked',
+            'action' => 'account_locked_failed_attempts',
+            'description' => 'Account temporarily locked after repeated failed sign-in attempts',
+            'details' => [
+                'login' => $identifier,
+                'failed_attempts' => $attempts,
+                'lockout_until' => $lockoutUntil,
+                'lockout_duration_minutes' => self::LOCKOUT_MINUTES,
+            ],
+            'success' => false,
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
+
+        Log::warning('Account locked for excessive failed login attempts', [
+            'login' => $identifier,
+            'ip_address' => $request->ip(),
+            'attempts' => $attempts,
+            'lockout_until' => $lockoutUntil,
+        ]);
     }
 }

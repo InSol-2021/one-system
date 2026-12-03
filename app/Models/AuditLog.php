@@ -32,6 +32,43 @@ class AuditLog extends Model
     ];
 
     /**
+     * Guarantee the NOT NULL columns are always populated so an audit write
+     * can never turn a normal request (e.g. a failed login) into a 500.
+     */
+    protected static function booted(): void
+    {
+        static::creating(function (AuditLog $log) {
+            if (blank($log->action)) {
+                $log->action = $log->event_type ?: 'event';
+            }
+            if (blank($log->event_type)) {
+                $log->event_type = $log->action;
+            }
+            if (blank($log->description)) {
+                $log->description = ucfirst(str_replace('_', ' ', $log->action));
+            }
+        });
+    }
+
+    /**
+     * Write an audit entry without ever letting a logging failure break the
+     * calling request. Returns null when the write fails.
+     */
+    public static function record(array $attributes): ?self
+    {
+        try {
+            return static::create($attributes);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Audit log write failed', [
+                'action' => $attributes['action'] ?? $attributes['event_type'] ?? null,
+                'error' => $e->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    /**
      * User relationship
      */
     public function user()

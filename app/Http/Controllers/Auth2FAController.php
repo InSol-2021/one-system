@@ -68,11 +68,13 @@ class Auth2FAController extends Controller
             $tempUserId = session('temp_user_id');
             $tempUsername = session('temp_username');
             $tempRole = session('temp_role');
+            $remember = (bool) session('temp_remember', false)
+                && \Illuminate\Support\Facades\Schema::hasColumn('cas_user.users', 'remember_token');
 
             $request->session()->regenerate();
             $request->session()->regenerateToken();
 
-            Auth::login($user);
+            Auth::login($user, $remember);
 
             session([
                 'user_id' => $tempUserId,
@@ -80,7 +82,7 @@ class Auth2FAController extends Controller
                 'role' => $tempRole
             ]);
 
-            session()->forget(['temp_user_id', 'temp_username', 'temp_role', '2fa_required']);
+            session()->forget(['temp_user_id', 'temp_username', 'temp_role', 'temp_remember', '2fa_required']);
 
             DB::table('cas_audit.audit_logs')->insert([
                 'user_id' => $user->id,

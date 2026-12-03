@@ -27,7 +27,8 @@ Route::post('/auth/login', [AuthController::class, 'login'])->name('login.post')
 // 2FA Routes
 Route::get('/auth/2fa', [App\Http\Controllers\Auth2FAController::class, 'show2FA'])->name('auth.2fa');
 Route::post('/auth/2fa/verify', [App\Http\Controllers\Auth2FAController::class, 'verify2FA'])->name('auth.2fa.verify');
-Route::post('/api/login', [AuthController::class, 'login']);
+Route::post('/api/login', [AuthController::class, 'login'])
+    ->middleware(['rate_limit_login', 'account_lockout']);
 Route::post('/api/register', [AuthController::class, 'register']);
 Route::post('/api/logout', [AuthController::class, 'logout']);
 Route::get('/api/user', [AuthController::class, 'user']);
@@ -105,9 +106,11 @@ Route::post('/auth/logout', [AuthController::class, 'logout'])->name('logout');
 
 // Password Reset Routes
 Route::get('/auth/forgot-password', [ForgotPasswordController::class, 'showForgotForm'])->name('password.request');
-Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'sendResetLink'])->name('password.email');
+Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'sendResetLink'])->name('password.email')
+    ->middleware('throttle:5,1');
 Route::get('/auth/reset-password/{token}', [ForgotPasswordController::class, 'showResetForm'])->name('password.reset');
-Route::post('/auth/reset-password', [ForgotPasswordController::class, 'resetPassword'])->name('password.update');
+Route::post('/auth/reset-password', [ForgotPasswordController::class, 'resetPassword'])->name('password.update')
+    ->middleware('throttle:10,1');
 
 // Documentation Routes
 Route::get('/docs', [DocumentationController::class, 'index'])->name('docs');

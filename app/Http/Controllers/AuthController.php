@@ -6,6 +6,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use App\Models\User;
 use App\Models\AuditLog;
+use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Services\AuthService;
 use App\Services\SsoService;
@@ -77,17 +78,16 @@ class AuthController extends Controller
         }
     }
 
-    public function login(Request $request)
+    public function login(LoginRequest $request)
     {
-        session()->forget(['2fa_required', 'temp_user_id', 'temp_username', 'temp_role']);
+        session()->forget(['2fa_required', 'temp_user_id', 'temp_username', 'temp_role', 'temp_remember']);
 
-        $request->validate([
-           'login' => 'required',
-           'password' => 'required'
-        ]);
-
-        $loginInput = $request->login ?? $request->email;
-        $result = $this->authService->login($loginInput, $request->password, $request);
+        $result = $this->authService->login(
+            $request->input('login'),
+            $request->input('password'),
+            $request,
+            $request->boolean('remember')
+        );
 
         if ($result['status'] === '2fa_required') {
              return redirect()->route('auth.2fa')->with('message', '2FA verification required');
@@ -131,7 +131,11 @@ class AuthController extends Controller
             return response()->json(['error' => 'Invalid credentials'], 401);
         }
 
-        return back()->withErrors(['error' => 'Invalid username or password'])->withInput();
+        // One generic message for every credential failure (unknown user,
+        // wrong password, inactive account) so accounts cannot be enumerated.
+        return redirect()->route('login')
+            ->withErrors(['error' => 'Invalid username or password.'])
+            ->withInput($request->only('login', 'remember'));
     }
 
     public function register(RegisterRequest $request)

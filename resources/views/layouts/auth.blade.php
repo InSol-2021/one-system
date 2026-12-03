@@ -14,7 +14,9 @@
 
     @stack('head')
 
-    {!! RecaptchaV3::initJs() !!}
+    @if (app(\App\Services\RecaptchaVerifier::class)->enabled())
+        {!! RecaptchaV3::initJs() !!}
+    @endif
 </head>
 <body class="min-h-screen antialiased bg-[var(--color-canvas)] flex items-center justify-center px-5 py-12">
 @yield('content')
