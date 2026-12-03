@@ -69,39 +69,62 @@
     {{-- Activity + success rate --}}
     <div class="grid grid-cols-1 gap-5 lg:grid-cols-2 mb-8">
         <div class="os-card os-card-pad">
-            <div class="mb-6 flex items-center justify-between gap-4">
+            @php
+                $maxValue = max(1, collect($activityData)->max(fn ($d) => max($d['logins'], $d['sso_tokens'])));
+                $labelEvery = count($activityData) > 10 ? 5 : 1;
+                $first = $activityData[0]['label'] ?? '';
+                $last = $activityData[count($activityData) - 1]['label'] ?? '';
+            @endphp
+            <div class="mb-1 flex flex-wrap items-center justify-between gap-3">
                 <h3 class="text-base font-semibold text-[var(--color-ink)]">Authentication activity</h3>
-                <select wire:model.live="selectedPeriod" class="os-input w-auto py-1.5 text-sm">
+                <label class="sr-only" for="activity-period">Activity period</label>
+                <select id="activity-period" wire:model.live="selectedPeriod" class="os-input w-auto py-1.5 text-sm">
                     <option value="7days">Last 7 days</option>
                     <option value="30days">Last 30 days</option>
                 </select>
             </div>
+            <p class="mb-5 text-xs text-[var(--color-muted)]" aria-live="polite">
+                {{ $first }} – {{ $last }} · {{ count($activityData) }} days ·
+                {{ collect($activityData)->sum('logins') }} login attempts
+                ({{ collect($activityData)->sum('failed_logins') }} failed),
+                {{ collect($activityData)->sum('sso_tokens') }} SSO tokens
+            </p>
 
-            <div class="space-y-3">
-                @foreach($activityData as $day)
-                    <div class="flex items-center gap-3">
-                        <div class="w-16 text-xs text-[var(--color-muted)]">{{ $day['label'] }}</div>
-                        <div class="flex flex-1 gap-3">
-                            <div class="flex-1">
-                                <div class="mb-1 flex items-center justify-between text-xs text-[var(--color-ink-2)]">
-                                    <span>Logins: {{ $day['logins'] }}</span>
-                                </div>
-                                <div class="h-2 w-full rounded-full bg-[var(--color-surface-2)]">
-                                    <div class="h-2 rounded-full bg-[var(--color-accent)]" style="width: {{ $activityData ? min(100, ($day['logins'] / max(1, collect($activityData)->max('logins'))) * 100) : 0 }}%"></div>
-                                </div>
-                            </div>
-                            <div class="flex-1">
-                                <div class="mb-1 flex items-center justify-between text-xs text-[var(--color-ink-2)]">
-                                    <span>SSO: {{ $day['sso_tokens'] }}</span>
-                                </div>
-                                <div class="h-2 w-full rounded-full bg-[var(--color-surface-2)]">
-                                    <div class="h-2 rounded-full bg-[var(--color-ink-2)]" style="width: {{ $activityData ? min(100, ($day['sso_tokens'] / max(1, collect($activityData)->max('sso_tokens'))) * 100) : 0 }}%"></div>
-                                </div>
-                            </div>
+            <div class="relative" wire:loading.class="opacity-50" wire:target="selectedPeriod">
+                <div class="flex h-44 items-end gap-[3px] border-b border-[var(--color-line)]" role="img"
+                     aria-label="Daily login attempts and SSO tokens from {{ $first }} to {{ $last }}">
+                    @foreach($activityData as $day)
+                        <div wire:key="activity-{{ $selectedPeriod }}-{{ $day['date'] }}"
+                             class="group relative flex h-full min-w-0 flex-1 items-end justify-center gap-[2px]"
+                             title="{{ $day['label'] }}: {{ $day['logins'] }} logins ({{ $day['failed_logins'] }} failed), {{ $day['sso_tokens'] }} SSO">
+                            <div class="w-1/2 max-w-[14px] rounded-t-sm bg-[var(--color-accent)]"
+                                 style="height: {{ $day['logins'] ? max(2, $day['logins'] / $maxValue * 100) : 0 }}%"></div>
+                            <div class="w-1/2 max-w-[14px] rounded-t-sm bg-[var(--color-ink-2)]"
+                                 style="height: {{ $day['sso_tokens'] ? max(2, $day['sso_tokens'] / $maxValue * 100) : 0 }}%"></div>
                         </div>
-                    </div>
-                @endforeach
+                    @endforeach
+                </div>
+                <div class="mt-1.5 flex gap-[3px]" aria-hidden="true">
+                    @foreach($activityData as $i => $day)
+                        <div wire:key="activity-label-{{ $selectedPeriod }}-{{ $day['date'] }}" class="min-w-0 flex-1 text-center text-[10px] leading-tight text-[var(--color-muted)]">
+                            @if($i % $labelEvery === 0 || $i === count($activityData) - 1)
+                                <span class="whitespace-nowrap">{{ $labelEvery > 1 ? \Carbon\Carbon::parse($day['date'])->format('d') : $day['label'] }}</span>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
             </div>
+
+            {{-- Accessible data table for screen readers --}}
+            <table class="sr-only">
+                <caption>Daily authentication activity</caption>
+                <thead><tr><th>Date</th><th>Login attempts</th><th>Failed</th><th>SSO tokens</th></tr></thead>
+                <tbody>
+                    @foreach($activityData as $day)
+                        <tr wire:key="activity-row-{{ $selectedPeriod }}-{{ $day['date'] }}"><td>{{ $day['label'] }}</td><td>{{ $day['logins'] }}</td><td>{{ $day['failed_logins'] }}</td><td>{{ $day['sso_tokens'] }}</td></tr>
+                    @endforeach
+                </tbody>
+            </table>
 
             <div class="mt-5 flex items-center gap-4 text-xs">
                 <div class="flex items-center gap-2">
@@ -171,9 +194,9 @@
         <div class="border-b border-[var(--color-line)] px-6 py-4">
             <h3 class="text-base font-semibold text-[var(--color-ink)]">Recent activity</h3>
         </div>
-        <div class="overflow-hidden">
+        <div class="overflow-x-auto">
             @if($recentActivity->count() > 0)
-                <table class="w-full">
+                <table class="w-full min-w-[520px]">
                     <thead>
                         <tr class="border-b border-[var(--color-line)] text-left">
                             <th class="px-6 py-3 text-xs font-medium uppercase tracking-wide text-[var(--color-muted)]">Event</th>
@@ -183,12 +206,15 @@
                     </thead>
                     <tbody>
                         @foreach($recentActivity as $activity)
-                            <tr class="border-b border-[var(--color-line)] last:border-0">
+                            <tr wire:key="recent-{{ $activity['id'] }}" class="border-b border-[var(--color-line)] last:border-0">
                                 <td class="px-6 py-4 align-top">
                                     <div class="text-sm font-medium text-[var(--color-ink)]">
                                         {{ ucfirst(str_replace('_', ' ', $activity['event_type'])) }}
                                     </div>
-                                    <div class="mt-0.5 text-sm text-[var(--color-muted)]">
+                                    @if($activity['description'])
+                                        <div class="mt-0.5 text-sm text-[var(--color-ink-2)] break-words">{{ \Illuminate\Support\Str::limit($activity['description'], 140) }}</div>
+                                    @endif
+                                    <div class="mt-0.5 text-sm text-[var(--color-muted)] break-words">
                                         {{ $activity['username'] ?? 'System' }} &middot; {{ $activity['ip_address'] }}
                                         @if($activity['client_system_name'] && $activity['client_system_name'] !== 'N/A')
                                             &middot; {{ $activity['client_system_name'] }}
@@ -212,7 +238,7 @@
                                         </span>
                                     @endif
                                 </td>
-                                <td class="px-6 py-4 text-right align-top text-sm text-[var(--color-muted)]">
+                                <td class="whitespace-nowrap px-6 py-4 text-right align-top text-sm text-[var(--color-muted)]">
                                     {{ $activity['created_at'] ? \Carbon\Carbon::parse($activity['created_at'])->diffForHumans() : 'Unknown' }}
                                 </td>
                             </tr>

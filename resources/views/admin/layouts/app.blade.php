@@ -32,7 +32,7 @@
     </style>
 </head>
 <body class="min-h-screen flex flex-col bg-[var(--color-canvas)]">
-    <nav class="bg-[var(--color-surface)] border-b border-[var(--color-line)]" x-data="{ mobileOpen: false }">
+    <nav class="bg-[var(--color-surface)] border-b border-[var(--color-line)]" x-data="{ mobileOpen: false }" aria-label="Admin navigation">
         <div class="os-container">
             <div class="flex justify-between h-16">
                 <div class="flex">
@@ -44,7 +44,7 @@
                             <span class="text-base font-semibold tracking-tight text-[var(--color-ink)]">One System</span>
                         </a>
                     </div>
-                    <div class="hidden sm:ml-8 sm:flex sm:space-x-6">
+                    <div class="hidden lg:ml-8 lg:flex lg:space-x-5 xl:space-x-6">
                         <a href="/admin/dashboard"
                            class="inline-flex items-center gap-2 border-b-2 px-1 pt-1 text-sm font-medium transition-colors {{ request()->is('admin/dashboard*') || request()->is('admin') ? 'border-[var(--color-accent)] text-[var(--color-accent)]' : 'border-transparent text-[var(--color-muted)] hover:text-[var(--color-ink)]' }}">
                             <i class="fa-solid fa-gauge-high w-4 text-center"></i>
@@ -77,15 +77,15 @@
                         </a>
                     </div>
                 </div>
-                <div class="hidden sm:ml-6 sm:flex sm:items-center">
+                <div class="hidden lg:ml-6 lg:flex lg:items-center">
                     <!-- Profile Dropdown -->
                     <div class="relative" x-data="{ open: false }">
                         <div>
-                            <button @click="open = !open" class="flex items-center gap-2 text-sm font-medium text-[var(--color-ink-2)] hover:text-[var(--color-ink)] transition-colors focus:outline-none rounded-[var(--radius-sm)] px-2.5 py-2">
+                            <button type="button" @click="open = !open" :aria-expanded="open.toString()" aria-haspopup="true" class="flex items-center gap-2 text-sm font-medium text-[var(--color-ink-2)] hover:text-[var(--color-ink)] transition-colors focus:outline-none rounded-[var(--radius-sm)] px-2.5 py-2">
                                 <span class="inline-flex h-7 w-7 items-center justify-center rounded-[var(--radius-sm)] bg-[var(--color-surface-2)] text-[var(--color-ink-2)] border border-[var(--color-line)]">
                                     <i class="fa-solid fa-user text-xs"></i>
                                 </span>
-                                <span>Admin User</span>
+                                <span class="max-w-[10rem] truncate">{{ auth()->user()?->username ?? session('username', 'Admin') }}</span>
                                 <i class="fa-solid fa-chevron-down text-xs text-[var(--color-faint)]"></i>
                             </button>
                         </div>
@@ -114,17 +114,20 @@
                 </div>
 
                 <!-- Mobile hamburger button -->
-                <div class="flex items-center sm:hidden">
-                    <button @click="mobileOpen = !mobileOpen" class="inline-flex items-center justify-center p-2 rounded-[var(--radius-sm)] text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-surface-2)] focus:outline-none transition-colors">
-                        <i x-show="!mobileOpen" class="fa-solid fa-bars text-lg"></i>
-                        <i x-show="mobileOpen" x-cloak class="fa-solid fa-xmark text-lg"></i>
+                <div class="flex items-center lg:hidden">
+                    <button type="button" @click="mobileOpen = !mobileOpen"
+                            aria-controls="admin-mobile-menu" :aria-expanded="mobileOpen.toString()" aria-expanded="false"
+                            :aria-label="mobileOpen ? 'Close navigation menu' : 'Open navigation menu'" aria-label="Open navigation menu"
+                            class="inline-flex items-center justify-center p-2 rounded-[var(--radius-sm)] text-[var(--color-muted)] hover:text-[var(--color-ink)] hover:bg-[var(--color-surface-2)] focus:outline-none transition-colors">
+                        <i x-show="!mobileOpen" class="fa-solid fa-bars text-lg" aria-hidden="true"></i>
+                        <i x-show="mobileOpen" x-cloak class="fa-solid fa-xmark text-lg" aria-hidden="true"></i>
                     </button>
                 </div>
             </div>
         </div>
 
         <!-- Mobile menu panel -->
-        <div x-show="mobileOpen" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100 translate-y-0" x-transition:leave-end="opacity-0 -translate-y-2" x-cloak class="sm:hidden border-t border-[var(--color-line)] bg-[var(--color-surface)]">
+        <div x-show="mobileOpen" x-transition:enter="transition ease-out duration-200" x-transition:enter-start="opacity-0 -translate-y-2" x-transition:enter-end="opacity-100 translate-y-0" x-transition:leave="transition ease-in duration-150" x-transition:leave-start="opacity-100 translate-y-0" x-transition:leave-end="opacity-0 -translate-y-2" x-cloak id="admin-mobile-menu" @keydown.escape.window="mobileOpen = false" class="lg:hidden border-t border-[var(--color-line)] bg-[var(--color-surface)]">
             <div class="pt-2 pb-3 space-y-1 px-3">
                 <a href="/admin/dashboard" class="block px-3 py-2 rounded-[var(--radius-sm)] text-base font-medium transition-colors {{ request()->is('admin/dashboard*') || request()->is('admin') ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]' : 'text-[var(--color-ink-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-ink)]' }}">Dashboard</a>
                 <a href="/admin/client-systems" class="block px-3 py-2 rounded-[var(--radius-sm)] text-base font-medium transition-colors {{ request()->is('admin/client-systems*') ? 'bg-[var(--color-accent-soft)] text-[var(--color-accent)]' : 'text-[var(--color-ink-2)] hover:bg-[var(--color-surface-2)] hover:text-[var(--color-ink)]' }}">Client systems</a>

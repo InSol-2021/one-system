@@ -55,7 +55,10 @@ class DashboardComponent extends Component
                 ->where('created_at', '>=', now()->subDay())
                 ->count();
 
-            $failedLogins24h = $totalLogins24h - $successfulLogins24h;
+            $failedLogins24h = AuditLog::where('event_type', 'login')
+                ->where('success', false)
+                ->where('created_at', '>=', now()->subDay())
+                ->count();
 
             $ssoTokens24h = AuditLog::where('event_type', 'sso_token_generated')
                 ->where('created_at', '>=', now()->subDay())
@@ -88,6 +91,8 @@ class DashboardComponent extends Component
                 ]
             ];
         } catch (\Exception $e) {
+            report($e);
+
             return [
                 'users' => ['total' => 0, 'admin' => 0, 'regular' => 0],
                 'client_systems' => ['total' => 0, 'active' => 0, 'inactive' => 0],
@@ -98,34 +103,47 @@ class DashboardComponent extends Component
         }
     }
 
+    public const PERIODS = ['7days' => 7, '30days' => 30];
+
+    public function periodDays(): int
+    {
+        return self::PERIODS[$this->selectedPeriod] ?? 7;
+    }
+
     private function getActivityData()
     {
         try {
-            $days = $this->selectedPeriod === '7days' ? 7 : ($this->selectedPeriod === '30days' ? 30 : 1);
+            $days = $this->periodDays();
+            $from = now()->subDays($days - 1)->startOfDay();
+
+            // One grouped query instead of two queries per day.
+            $counts = AuditLog::query()
+                ->whereIn('event_type', ['login', 'sso_token_generated'])
+                ->where('created_at', '>=', $from)
+                ->selectRaw('DATE(created_at) as day, event_type, success, COUNT(*) as total')
+                ->groupBy('day', 'event_type', 'success')
+                ->get();
 
             $activityData = [];
             for ($i = $days - 1; $i >= 0; $i--) {
                 $date = now()->subDays($i);
                 $dateStr = $date->format('Y-m-d');
-
-                $logins = AuditLog::where('event_type', 'login')
-                    ->whereDate('created_at', $date)
-                    ->count();
-
-                $ssoTokens = AuditLog::where('event_type', 'sso_token_generated')
-                    ->whereDate('created_at', $date)
-                    ->count();
+                $forDay = $counts->filter(fn ($row) => substr((string) $row->day, 0, 10) === $dateStr);
+                $logins = $forDay->where('event_type', 'login');
 
                 $activityData[] = [
                     'date' => $dateStr,
                     'label' => $date->format('M d'),
-                    'logins' => $logins,
-                    'sso_tokens' => $ssoTokens,
+                    'logins' => (int) $logins->sum('total'),
+                    'failed_logins' => (int) $logins->filter(fn ($row) => ! $row->success)->sum('total'),
+                    'sso_tokens' => (int) $forDay->where('event_type', 'sso_token_generated')->sum('total'),
                 ];
             }
 
             return $activityData;
         } catch (\Exception $e) {
+            report($e);
+
             return [];
         }
     }
@@ -146,17 +164,49 @@ class DashboardComponent extends Component
                         'success' => $log->success,
                         'ip_address' => $log->ip_address,
                         'created_at' => $log->created_at,
-                        'username' => $log->user?->username ?? 'System',
-                        'client_system_name' => $log->clientSystem?->name ?? 'N/A'
+                        'username' => $log->user?->username
+                            ?? ($log->user_id ? 'Deleted user #' . $log->user_id : 'System'),
+                        'client_system_name' => self::clientLabel($log),
                     ];
                 });
         } catch (\Exception $e) {
+            report($e);
+
             return collect([]);
         }
     }
 
-    public function updatedSelectedPeriod()
+    /**
+     * Client name for an audit row, preserved after the client is deleted:
+     * live name, else the name captured in the event details, else the
+     * immutable client_id / numeric id.
+     */
+    public static function clientLabel(AuditLog $log): ?string
     {
-        $this->render();
+        if ($log->clientSystem) {
+            return $log->clientSystem->name;
+        }
+
+        $details = is_array($log->details) ? $log->details : [];
+        $name = $details['client_name'] ?? $details['name'] ?? null;
+        $clientId = $details['client_id'] ?? null;
+
+        if ($name) {
+            return $name . ($clientId ? " ({$clientId})" : '') . ' — deleted';
+        }
+
+        if ($clientId) {
+            return $clientId . ' — deleted';
+        }
+
+        return $log->client_system_id ? 'Deleted client #' . $log->client_system_id : null;
+    }
+
+    public function updatedSelectedPeriod($value)
+    {
+        // Only accept known ranges; anything else falls back to 7 days.
+        if (! array_key_exists($value, self::PERIODS)) {
+            $this->selectedPeriod = '7days';
+        }
     }
 }
