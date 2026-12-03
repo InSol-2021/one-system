@@ -66,7 +66,8 @@ class IpWhitelistManager extends Component
             })->toArray();
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to load IP whitelist: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to load IP whitelist. Please try again.', 'error');
         } finally {
             $this->loading = false;
         }
@@ -124,7 +125,8 @@ class IpWhitelistManager extends Component
             $this->showMessage('IP address added to whitelist successfully', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to add IP to whitelist: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to add IP to whitelist. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
@@ -176,7 +178,8 @@ class IpWhitelistManager extends Component
             $this->showMessage("Successfully added current IP ({$currentIp}) to whitelist", 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to add current IP to whitelist: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to add current IP to whitelist. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
@@ -242,7 +245,8 @@ class IpWhitelistManager extends Component
             $this->showMessage('IP whitelist entry updated successfully', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to update IP whitelist entry: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to update IP whitelist entry. Please try again.', 'error');
         }
     }
 
@@ -265,7 +269,8 @@ class IpWhitelistManager extends Component
             $this->showMessage("IP whitelist entry " . ($newStatus ? 'enabled' : 'disabled') . " successfully", 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to toggle active status: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to toggle active status. Please try again.', 'error');
         }
     }
 
@@ -303,7 +308,8 @@ class IpWhitelistManager extends Component
             $this->showMessage('IP whitelist entry deleted successfully', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to delete IP whitelist entry: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to delete IP whitelist entry. Please try again.', 'error');
         }
     }
 
@@ -341,7 +347,8 @@ class IpWhitelistManager extends Component
             ];
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to test IP access: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to test IP access. Please try again.', 'error');
         }
     }
 

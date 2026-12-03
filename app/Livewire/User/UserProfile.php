@@ -108,7 +108,8 @@ class UserProfile extends Component
             $this->showMessage('Profile updated successfully', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to update profile: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to update profile. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
@@ -164,7 +165,8 @@ class UserProfile extends Component
             $this->showMessage('Password changed successfully', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to change password: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to change password. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
@@ -415,7 +417,8 @@ class UserProfile extends Component
         } catch (\Exception $e) {
             logger("Error in toggleSystemVisibility: " . $e->getMessage());
             logger("Stack trace: " . $e->getTraceAsString());
-            $this->showMessage('Error updating system visibility: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Error updating system visibility. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }
@@ -463,7 +466,8 @@ class UserProfile extends Component
             $this->dispatch('$refresh');
             $this->showMessage("Successfully removed {$systemName} from your account", 'success');
         } catch (\Exception $e) {
-            $this->showMessage('Error removing system: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Error removing system. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }

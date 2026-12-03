@@ -29,23 +29,17 @@ class IpWhitelistMiddleware
         $clientIp = $this->getClientIp($request);
 
         if (!$this->isIpWhitelisted($clientIp)) {
-            DB::table('audit_logs')->insert([
-                'user_id' => null,
-                'client_system_id' => null,
+            \App\Models\AuditLog::record([
                 'event_type' => 'security_violation',
                 'action' => 'ip_not_whitelisted',
                 'description' => "Unauthorized IP access attempt: {$clientIp}",
-                'details' => json_encode([
-                    'ip_address' => $clientIp,
-                    'user_agent' => $request->userAgent(),
+                'details' => [
                     'endpoint' => $request->path(),
-                    'method' => $request->method()
-                ]),
+                    'method' => $request->method(),
+                ],
                 'success' => false,
                 'ip_address' => $clientIp,
                 'user_agent' => $request->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now()
             ]);
 
             return response()->json([
@@ -59,35 +53,16 @@ class IpWhitelistMiddleware
     }
 
     /**
-     * Get the real client IP address
+     * The client IP as resolved by Laravel's TrustProxies configuration.
+     *
+     * Forwarding headers (X-Forwarded-For, Client-IP, CF-Connecting-IP, ...)
+     * must NOT be read directly: any client can send them, which would let
+     * an attacker claim a whitelisted address. Request::ip() only honours
+     * them when the request comes through a configured trusted proxy.
      */
     private function getClientIp(Request $request): string
     {
-        $ipHeaders = [
-            'HTTP_CF_CONNECTING_IP',     // Cloudflare
-            'HTTP_CLIENT_IP',            // Proxy
-            'HTTP_X_FORWARDED_FOR',      // Load balancer/proxy
-            'HTTP_X_FORWARDED',          // Proxy
-            'HTTP_X_CLUSTER_CLIENT_IP',  // Cluster
-            'HTTP_FORWARDED_FOR',        // Proxy
-            'HTTP_FORWARDED',            // Proxy
-            'REMOTE_ADDR'                // Standard
-        ];
-
-        foreach ($ipHeaders as $header) {
-            $ip = $request->server($header);
-            if (!empty($ip) && $ip !== 'unknown') {
-                if (strpos($ip, ',') !== false) {
-                    $ip = trim(explode(',', $ip)[0]);
-                }
-
-                if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE)) {
-                    return $ip;
-                }
-            }
-        }
-
-        return $request->ip();
+        return (string) $request->ip();
     }
 
     /**

@@ -123,7 +123,8 @@ class ProfileComponent extends Component
             session()->flash('message', 'Profile updated successfully!');
 
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed to update profile: ' . $e->getMessage());
+            report($e);
+            session()->flash('error', 'Failed to update profile. Please try again.');
         }
     }
 
@@ -159,7 +160,8 @@ class ProfileComponent extends Component
             session()->flash('message', 'Password changed successfully!');
 
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed to change password: ' . $e->getMessage());
+            report($e);
+            session()->flash('error', 'Failed to change password. Please try again.');
         }
     }
 
@@ -313,7 +315,8 @@ class ProfileComponent extends Component
             session()->flash('message', 'Backup codes regenerated successfully.');
 
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed to regenerate backup codes: ' . $e->getMessage());
+            report($e);
+            session()->flash('error', 'Failed to regenerate backup codes. Please try again.');
         }
     }
 

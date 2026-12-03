@@ -9,8 +9,12 @@ use Illuminate\Support\Str;
 use PHPMailer\PHPMailer\PHPMailer;
 use PHPMailer\PHPMailer\SMTP;
 use PHPMailer\PHPMailer\Exception;
+use App\Models\AuditLog;
 use App\Models\SecuritySetting;
 use App\Models\User;
+use App\Rules\PasswordComplexity;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 
 class ForgotPasswordController extends Controller
 {
@@ -22,22 +26,24 @@ class ForgotPasswordController extends Controller
     public function sendResetLink(Request $request)
     {
         $request->validate([
-            'email' => 'required|email'
+            'email' => 'required|email|max:255'
         ]);
+
+        $email = mb_strtolower(trim($request->email));
 
         $settings = SecuritySetting::current();
         if (!$settings->enable_forgot_password) {
             return back()->withErrors(['email' => 'Password reset is currently disabled.']);
         }
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::where('is_active', true)->whereRaw('LOWER(email) = ?', [$email])->first();
 
         if (!$user) {
             return back()->with('message', 'If an account with that email exists, a password reset link has been sent.');
         }
 
         $recentAttempts = DB::table('cas_admin.password_resets')
-            ->where('email', $request->email)
+            ->where('email', $email)
             ->where('created_at', '>', now()->subMinutes(5))
             ->count();
 
@@ -49,7 +55,7 @@ class ForgotPasswordController extends Controller
         $expiresAt = now()->addMinutes($settings->password_reset_expiry ?? 60);
 
         DB::table('cas_admin.password_resets')->insert([
-            'email' => $request->email,
+            'email' => $email,
             'token' => Hash::make($token),
             'expires_at' => $expiresAt,
             'created_at' => now()
@@ -58,7 +64,9 @@ class ForgotPasswordController extends Controller
         try {
             $this->sendResetEmail($user, $token, $settings);
             return back()->with('message', 'If an account with that email exists, a password reset link has been sent.');
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            Log::error('Password reset email failed', ['error' => $e->getMessage()]);
+
             return back()->withErrors(['email' => 'Failed to send reset email. Please contact administrator.']);
         }
     }
@@ -72,12 +80,14 @@ class ForgotPasswordController extends Controller
     {
         $request->validate([
             'token' => 'required',
-            'email' => 'required|email',
-            'password' => 'required|min:8|confirmed',
+            'email' => 'required|email|max:255',
+            'password' => ['required', 'string', 'max:255', 'confirmed', new PasswordComplexity()],
         ]);
 
+        $email = mb_strtolower(trim($request->email));
+
         $resetRecords = DB::table('cas_admin.password_resets')
-            ->where('email', $request->email)
+            ->where('email', $email)
             ->where('expires_at', '>', now())
             ->where('used_at', null)
             ->get();
@@ -94,26 +104,52 @@ class ForgotPasswordController extends Controller
             return back()->withErrors(['email' => 'This password reset token is invalid or has expired.']);
         }
 
-        DB::table('cas_admin.users')
-            ->where('email', $request->email)
-            ->update([
-                'password' => Hash::make($request->password),
-                'updated_at' => now()
-            ]);
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
 
-        DB::table('cas_admin.password_resets')
-            ->where('id', $validToken->id)
-            ->update(['used_at' => now()]);
+        if (! $user) {
+            return back()->withErrors(['email' => 'This password reset token is invalid or has expired.']);
+        }
 
+        $user->forceFill([
+            'password' => Hash::make($request->password),
+            'password_changed_at' => now(),
+            // Sign out "remember me" sessions everywhere.
+            'remember_token' => Str::random(60),
+        ])->save();
+
+        // Tokens are single-use: drop every outstanding token for this email.
         DB::table('cas_admin.password_resets')
-            ->where('email', $request->email)
+            ->where('email', $email)
             ->delete();
+
+        AuditLog::record([
+            'user_id' => $user->id,
+            'event_type' => 'password_reset',
+            'action' => 'password_reset_completed',
+            'description' => "Password reset completed for {$user->username}",
+            'success' => true,
+            'ip_address' => $request->ip(),
+            'user_agent' => $request->userAgent(),
+        ]);
 
         return redirect('/auth/login')->with('message', 'Your password has been reset successfully. Please log in with your new password.');
     }
 
     private function sendResetEmail($user, $token, $settings)
     {
+        $resetUrl = url('/auth/reset-password/' . $token . '?email=' . urlencode($user->email));
+        $expiryMinutes = $settings->password_reset_expiry ?? 60;
+
+        // No SMTP configured in Security settings: use the app mailer (.env MAIL_*).
+        if (empty($settings->smtp_host ?? null)) {
+            Mail::html($this->getEmailTemplate($user, $resetUrl, $expiryMinutes), function ($message) use ($user) {
+                $message->to($user->email, $user->username)
+                    ->subject('Password Reset Request - CAS System');
+            });
+
+            return;
+        }
+
         $mail = new PHPMailer(true);
 
         try {
@@ -131,9 +167,6 @@ class ForgotPasswordController extends Controller
             $mail->isHTML(true);
             $mail->Subject = 'Password Reset Request - CAS System';
 
-            $resetUrl = url('/auth/reset-password/' . $token . '?email=' . urlencode($user->email));
-            $expiryMinutes = $settings->password_reset_expiry ?? 60;
-
             $mail->Body = $this->getEmailTemplate($user, $resetUrl, $expiryMinutes);
             $mail->AltBody = "Hello {$user->username},\n\nYou have requested a password reset for your CAS account.\n\nClick the following link to reset your password:\n{$resetUrl}\n\nThis link will expire in {$expiryMinutes} minutes.\n\nIf you did not request this reset, please ignore this email.\n\nBest regards,\nCAS System";
 
@@ -145,6 +178,10 @@ class ForgotPasswordController extends Controller
 
     private function getEmailTemplate($user, $resetUrl, $expiryMinutes)
     {
+        $username = e($user->username);
+        $resetUrl = e($resetUrl);
+        $expiryMinutes = (int) $expiryMinutes;
+
         return "
         <!DOCTYPE html>
         <html>
@@ -168,7 +205,7 @@ class ForgotPasswordController extends Controller
                     <h1>🔐 Password Reset Request</h1>
                 </div>
                 <div class='content'>
-                    <h2>Hello {$user->username},</h2>
+                    <h2>Hello {$username},</h2>
                     <p>You have requested a password reset for your CAS System account.</p>
                     <p>Click the button below to reset your password:</p>
                     <a href='{$resetUrl}' class='button'>Reset Password</a>

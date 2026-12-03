@@ -26,14 +26,14 @@ class RegisterRequest extends FormRequest
                 'string',
                 'min:3',
                 'max:50',
-                'unique:cas_admin.users,username',
+                'unique:cas_user.users,username',
                 'regex:/^[a-zA-Z0-9_-]+$/'
             ],
             'email' => [
                 'required',
                 'email',
                 'max:255',
-                'unique:cas_admin.users,email'
+                'unique:cas_user.users,email'
             ],
             'password' => [
                 'required',

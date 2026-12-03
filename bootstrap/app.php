@@ -13,7 +13,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->trustProxies(at: env('TRUSTED_PROXIES', '*'));
+        // Only trust X-Forwarded-* from loopback / private (Docker, LAN)
+        // proxies by default. Trusting "*" while the app port is publicly
+        // reachable lets any client spoof its IP and bypass the IP whitelist,
+        // login throttling and lockout.
+        $middleware->trustProxies(at: env('TRUSTED_PROXIES', '127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'));
+
+        $middleware->prepend(\App\Http\Middleware\ForceHttps::class);
 
         // Stateless API / SSO endpoints are authenticated by client credentials or
         // tokens, not session cookies, so they must be exempt from web CSRF (these

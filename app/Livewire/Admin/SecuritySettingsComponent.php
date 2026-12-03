@@ -146,7 +146,8 @@ class SecuritySettingsComponent extends Component
             }
 
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed to save settings: ' . $e->getMessage());
+            report($e);
+            session()->flash('error', 'Failed to save settings. Please try again.');
             \Log::error('SecuritySettings Save Error: ' . $e->getMessage());
         } finally {
             $this->processing = false;

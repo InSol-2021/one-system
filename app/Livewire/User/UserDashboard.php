@@ -103,7 +103,8 @@ class UserDashboard extends Component
             $this->loading = false;
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to load dashboard: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to load dashboard. Please try again.', 'error');
             $this->loading = false;
         }
     }
@@ -208,7 +209,8 @@ class UserDashboard extends Component
             $this->showMessage("Opening {$clientSystem->name} in new tab...", 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Login failed: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Login failed. Please try again.', 'error');
             $this->processing = false;
         }
     }
@@ -363,7 +365,8 @@ class UserDashboard extends Component
             $this->showMessage('Successfully unlinked from client system', 'success');
 
         } catch (\Exception $e) {
-            $this->showMessage('Failed to unlink: ' . $e->getMessage(), 'error');
+            report($e);
+            $this->showMessage('Failed to unlink. Please try again.', 'error');
         } finally {
             $this->processing = false;
         }

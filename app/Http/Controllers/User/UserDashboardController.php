@@ -89,9 +89,10 @@ class UserDashboardController extends Controller
             ]);
 
         } catch (\Exception $e) {
+            report($e);
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to load dashboard: ' . $e->getMessage()
+                'message' => 'Failed to load dashboard. Please try again.'
             ], 500);
         }
     }
@@ -162,9 +163,10 @@ class UserDashboardController extends Controller
             ]);
 
         } catch (\Exception $e) {
+            report($e);
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to link client system: ' . $e->getMessage()
+                'message' => 'Failed to link client system. Please try again.'
             ], 500);
         }
     }
@@ -223,9 +225,10 @@ class UserDashboardController extends Controller
             }
 
         } catch (\Exception $e) {
+            report($e);
             return response()->json([
                 'success' => false,
-                'message' => 'Login failed: ' . $e->getMessage()
+                'message' => 'Login failed. Please try again.'
             ], 500);
         }
     }
@@ -269,9 +272,10 @@ class UserDashboardController extends Controller
             }
 
         } catch (\Exception $e) {
+            report($e);
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to unlink: ' . $e->getMessage()
+                'message' => 'Failed to unlink. Please try again.'
             ], 500);
         }
     }

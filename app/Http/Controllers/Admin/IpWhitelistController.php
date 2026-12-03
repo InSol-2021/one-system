@@ -107,7 +107,7 @@ class IpWhitelistController extends Controller
                 'event_type' => 'ip_whitelist',
                 'action' => 'add_ip_whitelist',
                 'description' => "Added IP to whitelist: {$request->ip_address}",
-                'details' => json_encode([
+                'details' => ([
                     'ip_address' => $request->ip_address,
                     'subnet_mask' => $request->subnet_mask,
                     'description' => $request->description

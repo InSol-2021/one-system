@@ -109,7 +109,8 @@ class SsoSettingsComponent extends Component
             session()->flash('message', 'SSO settings updated successfully!');
 
         } catch (\Exception $e) {
-            session()->flash('error', 'Failed to save settings: ' . $e->getMessage());
+            report($e);
+            session()->flash('error', 'Failed to save settings. Please try again.');
         } finally {
             $this->processing = false;
         }

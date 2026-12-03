@@ -55,6 +55,20 @@ return [
     'url' => env('APP_URL', 'http://localhost'),
 
     /*
+    | Force HTTPS: redirect plain HTTP to HTTPS, generate https:// URLs and
+    | send HSTS. Opt-in, because enabling it before a TLS certificate is in
+    | front of the app would make the site unreachable.
+    */
+    'force_https' => filter_var(env('FORCE_HTTPS', false), FILTER_VALIDATE_BOOLEAN),
+
+    /*
+    | Allow plain-HTTP callback URLs for non-local client systems. Kept on so
+    | existing HTTP clients keep working (they are flagged as insecure in the
+    | admin UI); set CAS_ALLOW_HTTP_CALLBACKS=false to require HTTPS.
+    */
+    'allow_http_callbacks' => filter_var(env('CAS_ALLOW_HTTP_CALLBACKS', true), FILTER_VALIDATE_BOOLEAN),
+
+    /*
     |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
