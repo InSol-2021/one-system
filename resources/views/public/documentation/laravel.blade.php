@@ -65,16 +65,17 @@
         <div><strong class="font-semibold">Using EOL Laravel 7, 8, or 9 on Composer 2.9+?</strong> Composer's security-advisory blocker may reject older Laravel framework versions. Add <code class="os-code-inline">"policy": { "advisories": { "block": false } }</code> under <code class="os-code-inline">"config"</code> in <code class="os-code-inline">composer.json</code> before running <code class="os-code-inline">composer require</code>.</div>
     </div>
 
-    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Then run the bundled installer. It publishes the config and seeds the required <code class="os-code-inline">.env</code> keys. It does not modify your User model or database schema:</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Then run the bundled installer and migration. The installer publishes <code class="os-code-inline">config/cas-client.php</code>, adds <code class="os-code-inline">CasUserTrait</code> to your User model, and seeds the <code class="os-code-inline">.env</code> keys. The migration adds the <code class="os-code-inline">cas_user</code>, <code class="os-code-inline">cas_username</code>, <code class="os-code-inline">cas_token</code>, and <code class="os-code-inline">cas_token_expires_at</code> columns to <code class="os-code-inline">users</code> (required when <code class="os-code-inline">CAS_CREATE_LOCAL_USERS=true</code>):</p>
 
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>Terminal</span></div>
-        <pre><code>php artisan cas:install</code></pre>
+        <pre><code>php artisan cas:install
+php artisan migrate</code></pre>
     </div>
 
     <div class="os-alert os-alert-info mb-6">
         <i class="fas fa-circle-info mt-0.5"></i>
-        <div><strong class="font-semibold">No package migration required.</strong> CAS user data and the callback token are stored in Laravel's session and cache. Optional local-user provisioning uses your existing <code class="os-code-inline">name</code>, <code class="os-code-inline">email</code>, and <code class="os-code-inline">password</code> columns, so the package does not add CAS-specific database fields.</div>
+        <div><strong class="font-semibold">Existing database with older pending migrations?</strong> Run only the CAS migration using: <code class="os-code-inline">php artisan migrate --path=vendor/insol-dev/central-authentication-server/database/migrations/2025_01_10_130000_add_cas_fields_to_users_table.php</code></div>
     </div>
 
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Prefer to configure it by hand? Publish the config file with the <code class="os-code-inline">cas-client-config</code> tag and set the environment values shown below:</p>
