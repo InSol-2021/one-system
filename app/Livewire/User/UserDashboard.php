@@ -248,29 +248,6 @@ class UserDashboard extends Component
         }
 
         try {
-            // Prevent two different CAS users from linking to the same client account.
-            $claimedByOther = \App\Models\UserClientLink::where('client_system_id', $this->selectedSystemId)
-                ->where('user_id', '!=', $userId)
-                ->where('is_active', true)
-                ->whereRaw('LOWER(linked_username) = ?', [strtolower($username)])
-                ->exists();
-
-            if ($claimedByOther) {
-                AuditLog::create([
-                    'user_id' => $userId,
-                    'event_type' => 'user_dashboard',
-                    'action' => 'link_client_system_rejected',
-                    'description' => 'Blocked attempt to link an account already linked to another CAS user',
-                    'details' => ['client_system_id' => $this->selectedSystemId, 'linked_username' => $username],
-                    'success' => false,
-                    'ip_address' => request()->ip(),
-                    'user_agent' => request()->userAgent(),
-                ]);
-
-                $this->showMessage('This username or email is already linked to another CAS account.', 'error');
-                return;
-            }
-
             // If a password is supplied, validate it against the client system's own
             // login (for systems that have local accounts). Without a password, users
             // may ONLY link their own CAS username or email — never another user's identity.
@@ -302,6 +279,29 @@ class UserDashboard extends Component
                     ]);
 
                     $this->showMessage('Password is required to link a username or email different from your own CAS account.', 'error');
+                    return;
+                }
+
+                // Prevent passwordless linking to an identity already claimed by another CAS user.
+                $claimedByOther = \App\Models\UserClientLink::where('client_system_id', $this->selectedSystemId)
+                    ->where('user_id', '!=', $userId)
+                    ->where('is_active', true)
+                    ->whereRaw('LOWER(linked_username) = ?', [strtolower($username)])
+                    ->exists();
+
+                if ($claimedByOther) {
+                    AuditLog::create([
+                        'user_id' => $userId,
+                        'event_type' => 'user_dashboard',
+                        'action' => 'link_client_system_rejected',
+                        'description' => 'Blocked passwordless attempt to link an account already linked to another CAS user',
+                        'details' => ['client_system_id' => $this->selectedSystemId, 'linked_username' => $username],
+                        'success' => false,
+                        'ip_address' => request()->ip(),
+                        'user_agent' => request()->userAgent(),
+                    ]);
+
+                    $this->showMessage('This username or email is already linked to another CAS account. Enter its password to verify access.', 'error');
                     return;
                 }
 
