@@ -191,10 +191,15 @@
                                                     Settings
                                                 </button>
 
-                                                <div class="os-btn os-btn-secondary os-btn-block cursor-default" title="Connection encrypted">
-                                                    <x-icon name="lock" class="w-3.5 h-3.5 text-[var(--color-accent)]" />
-                                                    Secure
-                                                </div>
+                                                <button type="button"
+                                                        wire:click="unlinkClientSystem({{ $system['id'] }})"
+                                                        wire:confirm="Disconnect from {{ $system['name'] }}? You will need to link your credentials again to launch it."
+                                                        wire:loading.attr="disabled"
+                                                        wire:target="unlinkClientSystem({{ $system['id'] }})"
+                                                        class="os-btn os-btn-secondary os-btn-block hover:text-[var(--color-danger)] hover:border-[var(--color-danger)]/40">
+                                                    <x-icon name="times" class="w-3.5 h-3.5" />
+                                                    Disconnect
+                                                </button>
                                             </div>
                                         @else
                                             <button wire:click="openEditModal({{ $system['id'] }})"
