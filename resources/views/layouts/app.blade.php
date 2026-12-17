@@ -31,8 +31,11 @@
                     </a>
                     <div class="flex items-center gap-1 sm:gap-2">
                         <a href="{{ route('docs') }}" class="os-btn os-btn-ghost hidden sm:inline-flex">Documentation</a>
-                        <a href="{{ route('user.dashboard') }}" class="os-btn os-btn-ghost hidden sm:inline-flex">Dashboard</a>
-                        <a href="{{ route('login') }}" class="os-btn os-btn-primary">Sign in</a>
+                        @if (session('user_id'))
+                            <a href="{{ session('user_role') === 'admin' ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary">Dashboard</a>
+                        @else
+                            <a href="{{ route('login') }}" class="os-btn os-btn-primary">Sign in</a>
+                        @endif
                     </div>
                 </nav>
             </header>

@@ -18,7 +18,11 @@
                 protection, full audit trails, and SDKs for every major platform.
             </p>
             <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
-                <a href="{{ route('login') }}" class="os-btn os-btn-primary os-btn-lg">Sign in to console</a>
+                @if (session('user_id'))
+                    <a href="{{ session('user_role') === 'admin' ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary os-btn-lg">Go to dashboard</a>
+                @else
+                    <a href="{{ route('login') }}" class="os-btn os-btn-primary os-btn-lg">Sign in to console</a>
+                @endif
                 <a href="{{ route('docs') }}" class="os-btn os-btn-secondary os-btn-lg">Read the docs</a>
             </div>
         </div>
