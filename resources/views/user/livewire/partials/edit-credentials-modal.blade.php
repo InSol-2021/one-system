@@ -1,9 +1,9 @@
 @if($showLinkModal)
 <div class="fixed inset-0 z-50 overflow-y-auto" wire:key="edit-modal-{{ $selectedSystemId }}">
     <div class="flex min-h-screen items-center justify-center px-4 pt-4 pb-20 text-center sm:block sm:p-0">
-        <div class="fixed inset-0 bg-[var(--color-ink)]/40 transition-opacity" wire:click="closeLinkModal"></div>
+        <div class="fixed inset-0 z-0 bg-[var(--color-ink)]/40 transition-opacity" wire:click="closeLinkModal"></div>
 
-        <div class="inline-block w-full transform overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] bg-[var(--color-surface)] text-left align-bottom transition-all sm:my-8 sm:max-w-lg sm:align-middle" style="box-shadow: var(--shadow-lg);">
+        <div class="relative z-10 inline-block w-full transform overflow-hidden rounded-[var(--radius-lg)] border border-[var(--color-line)] bg-[var(--color-surface)] text-left align-bottom transition-all sm:my-8 sm:max-w-lg sm:align-middle" style="box-shadow: var(--shadow-lg);">
             <div class="flex items-start justify-between gap-4 border-b border-[var(--color-line)] px-6 py-5">
                 <div class="flex items-center gap-3">
                     <span class="os-icon-tile"><x-icon name="key" class="w-5 h-5" /></span>
