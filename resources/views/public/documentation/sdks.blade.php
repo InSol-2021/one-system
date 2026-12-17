@@ -25,7 +25,7 @@
                     <h3 class="text-sm font-semibold text-[var(--color-ink)]">Laravel client</h3>
                     <p class="text-xs text-[var(--color-faint)] font-mono">insol-dev/central-authentication-server</p>
                 </div>
-                <span class="os-badge ml-auto">v1.0.3</span>
+                <span class="os-badge ml-auto">v1.0.4</span>
             </div>
             <div class="os-codeblock mb-3">
                 <pre><code>composer require insol-dev/central-authentication-server</code></pre>

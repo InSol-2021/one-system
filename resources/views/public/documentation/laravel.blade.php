@@ -29,9 +29,9 @@
         <p class="text-lg text-[var(--color-muted)] leading-relaxed mb-5">{{ $laravelGuide['description'] }}</p>
         <div class="flex flex-wrap gap-2">
             <span class="os-badge">Composer package</span>
-            <span class="os-badge">Laravel 10 / 11 / 12</span>
-            <span class="os-badge">PHP 7.2 – 8.x</span>
-            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 1.0.3</span>
+            <span class="os-badge">Laravel 7 – 12</span>
+            <span class="os-badge">PHP 7.3 – 8.x</span>
+            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 1.0.4</span>
         </div>
     </div>
 </section>
@@ -58,6 +58,11 @@
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>Terminal</span></div>
         <pre><code>composer require insol-dev/central-authentication-server</code></pre>
+    </div>
+
+    <div class="os-alert os-alert-warning mb-6">
+        <i class="fas fa-triangle-exclamation mt-0.5"></i>
+        <div><strong class="font-semibold">Using EOL Laravel 7, 8, or 9 on Composer 2.9+?</strong> Composer's security-advisory blocker may reject older Laravel framework versions. Add <code class="os-code-inline">"policy": { "advisories": { "block": false } }</code> under <code class="os-code-inline">"config"</code> in <code class="os-code-inline">composer.json</code> before running <code class="os-code-inline">composer require</code>.</div>
     </div>
 
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Then run the bundled installer. It publishes the config and seeds the required <code class="os-code-inline">.env</code> keys. It does not modify your User model or database schema:</p>
@@ -309,32 +314,32 @@
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
         When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
         CAS requires their password and validates it server-to-server by calling <code class="os-code-inline">POST /auth/validate</code>
-        with <code class="os-code-inline">{"username": "...", "password": "..."}</code>. Expose this route (exempt from CSRF verification, or register it in <code class="os-code-inline">routes/api.php</code> with <code class="os-code-inline">POST /api/auth</code>):
+        with <code class="os-code-inline">{"username": "...", "password": "..."}</code>.
+    </p>
+    <div class="os-alert os-alert-success mb-4">
+        <i class="fas fa-check-circle mt-0.5"></i>
+        <div>
+            <strong class="font-semibold">Auto-registered by the package.</strong>
+            <code class="os-code-inline">insol-dev/central-authentication-server</code> already registers
+            <code class="os-code-inline">POST /auth/validate</code> under the <code class="os-code-inline">api</code> middleware (CSRF-exempt) — you do <strong>not</strong> need to write this route manually.
+        </div>
+    </div>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
+        Just make sure your <code class="os-code-inline">.env</code> points to the right User model and base CAS URL:
     </p>
     <div class="os-codeblock mb-4">
-        <div class="os-codeblock-head"><span>routes/web.php (exclude /auth/validate from CSRF)</span></div>
-        <pre><code><span style="{{ $kw }}">use</span> Illuminate\Http\Request;
-<span style="{{ $kw }}">use</span> Illuminate\Support\Facades\Hash;
-<span style="{{ $kw }}">use</span> App\Models\User;
+        <div class="os-codeblock-head"><span>.env</span></div>
+        <pre><code><span style="{{ $com }}"># Base URL only — do NOT append /cas/callback</span>
+CAS_SERVER_URL=https://cas.muninfosys.com
+CAS_CALLBACK_URL=https://your-app.com/cas/callback
 
-Route::<span style="{{ $fn }}">post</span>(<span style="{{ $str }}">'/auth/validate'</span>, <span style="{{ $kw }}">function</span> (Request <span style="{{ $var }}">$request</span>) {
-    <span style="{{ $var }}">$username</span> = <span style="{{ $fn }}">trim</span>((<span style="{{ $kw }}">string</span>) <span style="{{ $var }}">$request</span>-&gt;<span style="{{ $fn }}">input</span>(<span style="{{ $str }}">'username'</span>));
-    <span style="{{ $var }}">$password</span> = (<span style="{{ $kw }}">string</span>) <span style="{{ $var }}">$request</span>-&gt;<span style="{{ $fn }}">input</span>(<span style="{{ $str }}">'password'</span>);
-
-    <span style="{{ $var }}">$user</span> = User::<span style="{{ $fn }}">where</span>(<span style="{{ $str }}">'email'</span>, <span style="{{ $var }}">$username</span>)
-        -&gt;<span style="{{ $fn }}">orWhere</span>(<span style="{{ $str }}">'username'</span>, <span style="{{ $var }}">$username</span>)
-        -&gt;<span style="{{ $fn }}">first</span>();
-
-    <span style="{{ $kw }}">if</span> (!<span style="{{ $var }}">$user</span> || !Hash::<span style="{{ $fn }}">check</span>(<span style="{{ $var }}">$password</span>, <span style="{{ $var }}">$user</span>-&gt;password)) {
-        <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">response</span>()-&gt;<span style="{{ $fn }}">json</span>([<span style="{{ $str }}">'valid'</span> =&gt; <span style="{{ $kw }}">false</span>], <span style="{{ $num }}">401</span>);
-    }
-
-    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">response</span>()-&gt;<span style="{{ $fn }}">json</span>([<span style="{{ $str }}">'valid'</span> =&gt; <span style="{{ $kw }}">true</span>]);
-});</code></pre>
+<span style="{{ $com }}"># Defaults to App\Models\User (use App\User on Laravel 7, or your custom model namespace)</span>
+CAS_USER_MODEL=App\Models\User
+CAS_USER_DASHBOARD=/dashboard</code></pre>
     </div>
     <div class="os-alert os-alert-info">
         <i class="fas fa-circle-info mt-0.5"></i>
-        <div>Add <code class="os-code-inline">'/auth/validate'</code> to your CSRF exception list (<code class="os-code-inline">VerifyCsrfToken::$except</code> or <code class="os-code-inline">validateCsrfTokens(except: [...])</code> in Laravel 11+), and ensure the endpoint is reachable from the CAS server.</div>
+        <div>Ensure <code class="os-code-inline">https://your-app.com/auth/validate</code> is reachable from the CAS server. If your app only runs on <code class="os-code-inline">localhost</code> during development, expose it via a tunnel (e.g. ngrok) to test password-verified linking.</div>
     </div>
 </section>
 
