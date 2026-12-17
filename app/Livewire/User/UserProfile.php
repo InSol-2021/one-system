@@ -307,7 +307,7 @@ class UserProfile extends Component
             return;
         }
 
-        $allClientSystems = ClientSystem::all();
+        $allClientSystems = ClientSystem::where('is_active', true)->get();
 
         $userDashboardSettings = UserClientSystem::where('user_id', $this->user->id)
             ->with('clientSystem')
