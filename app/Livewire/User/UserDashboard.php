@@ -248,9 +248,32 @@ class UserDashboard extends Component
         }
 
         try {
+            // Prevent two different CAS users from linking to the same client account.
+            $claimedByOther = \App\Models\UserClientLink::where('client_system_id', $this->selectedSystemId)
+                ->where('user_id', '!=', $userId)
+                ->where('is_active', true)
+                ->whereRaw('LOWER(linked_username) = ?', [strtolower($username)])
+                ->exists();
+
+            if ($claimedByOther) {
+                AuditLog::create([
+                    'user_id' => $userId,
+                    'event_type' => 'user_dashboard',
+                    'action' => 'link_client_system_rejected',
+                    'description' => 'Blocked attempt to link an account already linked to another CAS user',
+                    'details' => ['client_system_id' => $this->selectedSystemId, 'linked_username' => $username],
+                    'success' => false,
+                    'ip_address' => request()->ip(),
+                    'user_agent' => request()->userAgent(),
+                ]);
+
+                $this->showMessage('This username or email is already linked to another CAS account.', 'error');
+                return;
+            }
+
             // If a password is supplied, validate it against the client system's own
-            // login (for systems that have local accounts). SSO-only systems have no
-            // such endpoint, so leaving the password blank simply records the SSO link.
+            // login (for systems that have local accounts). Without a password, users
+            // may ONLY link their own CAS username or email — never another user's identity.
             if (!empty($this->modalPassword)) {
                 $validator = new ClientCredentialValidator();
                 $result = $validator->validateAndStore(
@@ -266,6 +289,22 @@ class UserDashboard extends Component
                 }
                 $message = $result['message'];
             } else {
+                if (!$this->isOwnCasIdentity($username)) {
+                    AuditLog::create([
+                        'user_id' => $userId,
+                        'event_type' => 'user_dashboard',
+                        'action' => 'link_client_system_rejected',
+                        'description' => 'Blocked passwordless attempt to link a username/email different from own CAS identity',
+                        'details' => ['client_system_id' => $this->selectedSystemId, 'linked_username' => $username],
+                        'success' => false,
+                        'ip_address' => request()->ip(),
+                        'user_agent' => request()->userAgent(),
+                    ]);
+
+                    $this->showMessage('Password is required to link a username or email different from your own CAS account.', 'error');
+                    return;
+                }
+
                 \App\Models\UserClientLink::updateOrCreate(
                     ['user_id' => $userId, 'client_system_id' => $this->selectedSystemId],
                     ['linked_username' => $username, 'is_active' => true]
@@ -309,6 +348,26 @@ class UserDashboard extends Component
         $user = $this->user ?: User::find(session('user_id'));
 
         return trim((string) ($user?->email ?: $user?->username));
+    }
+
+    private function isOwnCasIdentity(string $identity): bool
+    {
+        $user = $this->user ?: User::find(session('user_id'));
+        if (!$user) {
+            return false;
+        }
+
+        $normalized = strtolower(trim($identity));
+        if ($normalized === '') {
+            return false;
+        }
+
+        $ownIdentities = array_filter([
+            strtolower(trim((string) $user->username)),
+            strtolower(trim((string) $user->email)),
+        ]);
+
+        return in_array($normalized, $ownIdentities, true);
     }
 
     public function editCredentials($clientSystemId)

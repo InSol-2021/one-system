@@ -68,7 +68,7 @@
                             <div>
                                 <h4 class="mb-1 text-sm font-semibold text-[var(--color-ink)]">How linking works</h4>
                                 <p class="text-sm text-[var(--color-ink-2)]">
-                                    For single sign-on apps, leave the password blank — your CAS identity is used automatically. For apps with their own accounts, enter those credentials; they're encrypted and validated before storage.
+                                    For single sign-on apps using your own CAS username or email, leave the password blank. To link a different username or email, you must enter its password so ownership can be verified before storage.
                                 </p>
                             </div>
                         </div>
