@@ -44,6 +44,7 @@
         <li><a href="#middleware" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. Protect routes</a></li>
         <li><a href="#server-to-server" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. Server-to-server tokens</a></li>
         <li><a href="#api" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">7. API reference</a></li>
+        <li><a href="#credential-linking" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">8. Credential linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
@@ -200,6 +201,23 @@ router.<span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'/admin'</spa
         </table>
     </div>
     <p class="text-sm text-[var(--color-muted)] mt-4">The validation endpoint <code class="os-code-inline">POST /api/validate-token</code> responds with <code class="os-code-inline">{ valid: true, user: { id, username, email }, expires_at }</code> on success, or <code class="os-code-inline">401 { error }</code> on failure.</p>
+</section>
+
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-bold text-[var(--color-ink)] mb-2">8. Credential linking (POST /auth/validate)</h2>
+    <p class="text-[var(--color-muted)] mb-4">When a user links an account in the CAS dashboard whose username or email differs from their own CAS identity, CAS validates their password server-to-server via <code class="os-code-inline">POST /auth/validate</code> (<code class="os-code-inline">{ username, password }</code> &rarr; <code class="os-code-inline">200 { valid: true }</code>).</p>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>server.js</span></div>
+        <pre><code>app.post('/auth/validate', async (req, res) =&gt; {
+  const { username, password } = req.body || {};
+  if (!username || !password) return res.status(400).json({ valid: false });
+
+  const ok = await verifyUserPassword(username, password);
+  return ok
+    ? res.json({ valid: true })
+    : res.status(401).json({ valid: false });
+});</code></pre>
+    </div>
 </section>
 
 <section class="border-t border-[var(--color-line)] pt-10">

@@ -186,7 +186,7 @@
             </button>
         </div>
         <pre id="code-block"><code><span class="text-[#94a3b8]">// Install the package</span>
-<span class="text-[#a5b4fc]">composer require</span> <span class="text-[#e2e8f0]">one-system/laravel-sso-client</span>
+<span class="text-[#a5b4fc]">composer require</span> <span class="text-[#e2e8f0]">insol-dev/central-authentication-server</span>
 
 <span class="text-[#94a3b8]">// Protect routes with the SSO middleware</span>
 <span class="text-[#a5b4fc]">Route</span>::middleware([<span class="text-[#e2e8f0]">'sso.auth'</span>])->group(function () {

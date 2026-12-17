@@ -44,6 +44,7 @@
         <li><a href="#flow" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. Login, callback &amp; logout</a></li>
         <li><a href="#example" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. Complete axum example</a></li>
         <li><a href="#api" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">7. API reference</a></li>
+        <li><a href="#credential-linking" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">8. Credential linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
@@ -280,6 +281,26 @@
         </table>
     </div>
     <p class="text-sm text-[var(--color-muted)] mt-4"><code class="os-code-inline">CasUser</code> exposes <code class="os-code-inline">id</code> (a <code class="os-code-inline">serde_json::Value</code>), <code class="os-code-inline">username</code>, <code class="os-code-inline">email</code>, and an optional <code class="os-code-inline">roles</code> vector. The validation endpoint <code class="os-code-inline">POST /api/validate-token</code> responds with <code class="os-code-inline">{ valid: true, user: { id, username, email }, expires_at }</code> on success. Errors surface through the <code class="os-code-inline">CasError</code> enum: <code class="os-code-inline">Config</code>, <code class="os-code-inline">Http</code>, and <code class="os-code-inline">Url</code>.</p>
+</section>
+
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-bold text-[var(--color-ink)] mb-2">8. Credential linking (POST /auth/validate)</h2>
+    <p class="text-[var(--color-muted)] mb-4">When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity, CAS validates their password server-to-server via <code class="os-code-inline">POST /auth/validate</code> (<code class="os-code-inline">{"username": "...", "password": "..."}</code> &rarr; <code class="os-code-inline">200 {"valid": true}</code>).</p>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>axum handler</span></div>
+        <pre><code>#[derive(serde::Deserialize)]
+struct ValidatePayload { username: String, password: String }
+
+async fn validate_credentials(
+    axum::Json(payload): axum::Json&lt;ValidatePayload&gt;,
+) -&gt; (axum::http::StatusCode, axum::Json&lt;serde_json::Value&gt;) {
+    if verify_user_password(&amp;payload.username, &amp;payload.password).await {
+        (axum::http::StatusCode::OK, axum::Json(serde_json::json!({ "valid": true })))
+    } else {
+        (axum::http::StatusCode::UNAUTHORIZED, axum::Json(serde_json::json!({ "valid": false })))
+    }
+}</code></pre>
+    </div>
 </section>
 
 <section class="border-t border-[var(--color-line)] pt-10">

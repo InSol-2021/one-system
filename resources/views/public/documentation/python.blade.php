@@ -44,6 +44,7 @@
         <li><a href="#views" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. Protecting views</a></li>
         <li><a href="#flask" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. Flask &amp; manual use</a></li>
         <li><a href="#reference" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. Client reference</a></li>
+        <li><a href="#credential-linking" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">7. Credential linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
@@ -307,6 +308,33 @@ cas.logout(token)</code></pre>
             Keep <code class="os-code-inline">CAS_CLIENT_SECRET</code> server-side only and serve your app over HTTPS in production.
             Tokens are single-use — validate once, then rely on the Django/Flask session.
         </div>
+    </div>
+</section>
+
+{{-- 7. Credential linking --}}
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">7. Credential linking (POST /auth/validate)</h2>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
+        When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
+        CAS validates their password server-to-server via <code class="os-code-inline">POST /auth/validate</code>
+        (<code class="os-code-inline">{"username": "...", "password": "..."}</code> &rarr; <code class="os-code-inline">200 {"valid": true}</code>).
+    </p>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>views.py (Django)</span></div>
+        <pre><code><span style="{{ $kw }}">import</span> json
+<span style="{{ $kw }}">from</span> django.contrib.auth <span style="{{ $kw }}">import</span> authenticate
+<span style="{{ $kw }}">from</span> django.http <span style="{{ $kw }}">import</span> JsonResponse
+<span style="{{ $kw }}">from</span> django.views.decorators.csrf <span style="{{ $kw }}">import</span> csrf_exempt
+<span style="{{ $kw }}">from</span> django.views.decorators.http <span style="{{ $kw }}">import</span> require_POST
+
+<span style="{{ $fn }}">@csrf_exempt</span>
+<span style="{{ $fn }}">@require_POST</span>
+<span style="{{ $kw }}">def</span> <span style="{{ $fn }}">cas_validate_credentials</span>(request):
+    data = json.loads(request.body <span style="{{ $kw }}">or</span> <span style="{{ $str }}">b'{}'</span>)
+    user = authenticate(username=data.get(<span style="{{ $str }}">'username'</span>), password=data.get(<span style="{{ $str }}">'password'</span>))
+    <span style="{{ $kw }}">if</span> user <span style="{{ $kw }}">is None or not</span> user.is_active:
+        <span style="{{ $kw }}">return</span> JsonResponse({<span style="{{ $str }}">'valid'</span>: <span style="{{ $kw }}">False</span>}, status=401)
+    <span style="{{ $kw }}">return</span> JsonResponse({<span style="{{ $str }}">'valid'</span>: <span style="{{ $kw }}">True</span>})</code></pre>
     </div>
 </section>
 

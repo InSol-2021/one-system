@@ -1,7 +1,7 @@
 @extends('public.documentation.layout')
 
 @section('title', 'Laravel integration — ONE SSO')
-@section('description', 'Integrate a Laravel application with ONE single sign-on using the cas-system/laravel-client package.')
+@section('description', 'Integrate a Laravel application with ONE single sign-on using the insol-dev/central-authentication-server package.')
 
 @section('content')
 @php
@@ -31,7 +31,7 @@
             <span class="os-badge">Composer package</span>
             <span class="os-badge">Laravel 10 / 11 / 12</span>
             <span class="os-badge">PHP 7.2 – 8.x</span>
-            <span class="os-badge-accent os-badge">cas-system/laravel-client 1.0.2</span>
+            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 1.0.3</span>
         </div>
     </div>
 </section>
@@ -46,6 +46,7 @@
         <li><a href="#middleware" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. {{ $laravelGuide['sections']['middleware'] }} &amp; {{ $laravelGuide['sections']['routes'] }}</a></li>
         <li><a href="#flow" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. How the SSO flow works</a></li>
         <li><a href="#api" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. {{ $laravelGuide['sections']['examples'] }}</a></li>
+        <li><a href="#credential-linking" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">7. Credential linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
@@ -56,7 +57,7 @@
 
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>Terminal</span></div>
-        <pre><code>composer require cas-system/laravel-client</code></pre>
+        <pre><code>composer require insol-dev/central-authentication-server</code></pre>
     </div>
 
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Then run the bundled installer. It publishes the config and seeds the required <code class="os-code-inline">.env</code> keys. It does not modify your User model or database schema:</p>
@@ -299,6 +300,41 @@
         <div>
             <strong class="font-semibold">Done.</strong> Your Laravel app now authenticates against ONE. Unauthenticated visitors to <code class="os-code-inline">cas.auth</code> routes are redirected to ONE and returned with an authenticated session. Serve over HTTPS in production and keep <code class="os-code-inline">CAS_CLIENT_SECRET</code> server-side only.
         </div>
+    </div>
+</section>
+
+{{-- 7. Credential linking --}}
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">7. Credential linking (POST /auth/validate)</h2>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
+        When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
+        CAS requires their password and validates it server-to-server by calling <code class="os-code-inline">POST /auth/validate</code>
+        with <code class="os-code-inline">{"username": "...", "password": "..."}</code>. Expose this route (exempt from CSRF verification, or register it in <code class="os-code-inline">routes/api.php</code> with <code class="os-code-inline">POST /api/auth</code>):
+    </p>
+    <div class="os-codeblock mb-4">
+        <div class="os-codeblock-head"><span>routes/web.php (exclude /auth/validate from CSRF)</span></div>
+        <pre><code><span style="{{ $kw }}">use</span> Illuminate\Http\Request;
+<span style="{{ $kw }}">use</span> Illuminate\Support\Facades\Hash;
+<span style="{{ $kw }}">use</span> App\Models\User;
+
+Route::<span style="{{ $fn }}">post</span>(<span style="{{ $str }}">'/auth/validate'</span>, <span style="{{ $kw }}">function</span> (Request <span style="{{ $var }}">$request</span>) {
+    <span style="{{ $var }}">$username</span> = <span style="{{ $fn }}">trim</span>((<span style="{{ $kw }}">string</span>) <span style="{{ $var }}">$request</span>-&gt;<span style="{{ $fn }}">input</span>(<span style="{{ $str }}">'username'</span>));
+    <span style="{{ $var }}">$password</span> = (<span style="{{ $kw }}">string</span>) <span style="{{ $var }}">$request</span>-&gt;<span style="{{ $fn }}">input</span>(<span style="{{ $str }}">'password'</span>);
+
+    <span style="{{ $var }}">$user</span> = User::<span style="{{ $fn }}">where</span>(<span style="{{ $str }}">'email'</span>, <span style="{{ $var }}">$username</span>)
+        -&gt;<span style="{{ $fn }}">orWhere</span>(<span style="{{ $str }}">'username'</span>, <span style="{{ $var }}">$username</span>)
+        -&gt;<span style="{{ $fn }}">first</span>();
+
+    <span style="{{ $kw }}">if</span> (!<span style="{{ $var }}">$user</span> || !Hash::<span style="{{ $fn }}">check</span>(<span style="{{ $var }}">$password</span>, <span style="{{ $var }}">$user</span>-&gt;password)) {
+        <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">response</span>()-&gt;<span style="{{ $fn }}">json</span>([<span style="{{ $str }}">'valid'</span> =&gt; <span style="{{ $kw }}">false</span>], <span style="{{ $num }}">401</span>);
+    }
+
+    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">response</span>()-&gt;<span style="{{ $fn }}">json</span>([<span style="{{ $str }}">'valid'</span> =&gt; <span style="{{ $kw }}">true</span>]);
+});</code></pre>
+    </div>
+    <div class="os-alert os-alert-info">
+        <i class="fas fa-circle-info mt-0.5"></i>
+        <div>Add <code class="os-code-inline">'/auth/validate'</code> to your CSRF exception list (<code class="os-code-inline">VerifyCsrfToken::$except</code> or <code class="os-code-inline">validateCsrfTokens(except: [...])</code> in Laravel 11+), and ensure the endpoint is reachable from the CAS server.</div>
     </div>
 </section>
 

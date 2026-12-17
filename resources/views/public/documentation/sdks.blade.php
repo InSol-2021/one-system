@@ -23,21 +23,21 @@
                 <div class="os-icon-tile os-icon-tile-ink"><i class="fab fa-laravel"></i></div>
                 <div>
                     <h3 class="text-sm font-semibold text-[var(--color-ink)]">Laravel client</h3>
-                    <p class="text-xs text-[var(--color-faint)] font-mono">cas-system/laravel-client</p>
+                    <p class="text-xs text-[var(--color-faint)] font-mono">insol-dev/central-authentication-server</p>
                 </div>
-                <span class="os-badge ml-auto">v1.0.0</span>
+                <span class="os-badge ml-auto">v1.0.3</span>
             </div>
             <div class="os-codeblock mb-3">
-                <pre><code>composer require cas-system/laravel-client</code></pre>
+                <pre><code>composer require insol-dev/central-authentication-server</code></pre>
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
-                <span>Laravel 10+</span>
+                <span>Laravel 7–12</span>
                 <span>&middot;</span>
-                <span>PHP 8.1+</span>
+                <span>PHP 7.3–8.x</span>
                 <span>&middot;</span>
                 <a href="{{ route('docs.laravel') }}" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)] font-medium">View guide &rarr;</a>
                 <span>&middot;</span>
-                <a href="https://packagist.org/packages/cas-system/laravel-client" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)] font-medium">View on Packagist &rarr;</a>
+                <a href="https://packagist.org/packages/insol-dev/central-authentication-server" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)] font-medium">View on Packagist &rarr;</a>
             </div>
         </div>
 
@@ -97,13 +97,13 @@
                     <h3 class="text-sm font-semibold text-[var(--color-ink)]">.NET client</h3>
                     <p class="text-xs text-[var(--color-faint)] font-mono">CasSystem.Client</p>
                 </div>
-                <span class="os-badge ml-auto">v2.0.0</span>
+                <span class="os-badge ml-auto">v2.1.0</span>
             </div>
             <div class="os-codeblock mb-3">
                 <pre><code>dotnet add package CasSystem.Client</code></pre>
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
-                <span>.NET 8+</span>
+                <span>.NET 8 / .NET Framework 4.8</span>
                 <span>&middot;</span>
                 <span>ASP.NET MVC</span>
                 <span>&middot;</span>

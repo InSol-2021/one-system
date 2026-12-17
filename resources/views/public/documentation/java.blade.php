@@ -34,6 +34,7 @@
         <li><a href="#callback" class="hover:text-[var(--color-accent-strong)]">4. Handle the SSO callback</a></li>
         <li><a href="#manual" class="hover:text-[var(--color-accent-strong)]">5. Manual auth &amp; roles</a></li>
         <li><a href="#reference" class="hover:text-[var(--color-accent-strong)]">6. API reference</a></li>
+        <li><a href="#credential-linking" class="hover:text-[var(--color-accent-strong)]">7. Credential linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
@@ -328,6 +329,27 @@ casClient.logout(token);</code></pre>
         <i class="fas fa-check-circle mt-0.5"></i>
         <div><strong>Done.</strong> The filter intercepts protected routes, validates CAS tokens, and populates the
             <code class="os-code-inline">cas_user</code> attribute for your controllers.</div>
+    </div>
+</section>
+
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-2">7. Credential linking (POST /auth/validate)</h2>
+    <p class="text-[var(--color-muted)] mb-4">
+        When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
+        CAS validates their password server-to-server via <code class="os-code-inline">POST /auth/validate</code>
+        (<code class="os-code-inline">{"username": "...", "password": "..."}</code> &rarr; <code class="os-code-inline">200 {"valid": true}</code>).
+    </p>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>AuthValidationController.java</span><span>Spring Boot</span></div>
+        <pre><code>@PostMapping("/auth/validate")
+public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; validate(@RequestBody Map&lt;String, String&gt; body) {
+    String username = body.get("username");
+    String password = body.get("password");
+    boolean ok = userService.verifyPassword(username, password);
+    return ok
+        ? ResponseEntity.ok(Map.of("valid", true))
+        : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("valid", false));
+}</code></pre>
     </div>
 </section>
 

@@ -46,6 +46,7 @@
         <li><a href="#server" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. Server-Side Auth</a></li>
         <li><a href="#client" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">7. Client Components</a></li>
         <li><a href="#flow" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">8. End-to-End Example</a></li>
+        <li><a href="#credential-linking" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">9. Credential Linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
@@ -320,6 +321,29 @@
     <div class="os-alert os-alert-success">
         <i class="fas fa-check-circle mt-0.5"></i>
         <div><strong>Done!</strong> The middleware now guards your protected paths, the callback creates a signed session on the single-use token, and client components read the user via <code class="os-code-inline">useCasAuth</code>. Serve over HTTPS in production so the <code class="os-code-inline">Secure</code> session cookie is honoured.</div>
+    </div>
+</section>
+
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">9. Credential Linking (POST /auth/validate)</h2>
+    <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
+        When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
+        CAS validates their password server-to-server via <code class="os-code-inline">POST /auth/validate</code>
+        (<code class="os-code-inline">{"username": "...", "password": "..."}</code> &rarr; <code class="os-code-inline">200 {"valid": true}</code>).
+    </p>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>app/auth/validate/route.ts</span></div>
+        <pre><code><span style="{{ $kw }}">import</span> { NextResponse } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'next/server'</span>;
+<span style="{{ $kw }}">import</span> { verifyUserPassword } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@/lib/users'</span>;
+
+<span style="{{ $kw }}">export async function</span> <span style="{{ $fn }}">POST</span>(req: Request) {
+  <span style="{{ $kw }}">const</span> { username, password } = <span style="{{ $kw }}">await</span> req.<span style="{{ $fn }}">json</span>();
+  <span style="{{ $kw }}">if</span> (!username || !password) {
+    <span style="{{ $kw }}">return</span> NextResponse.<span style="{{ $fn }}">json</span>({ valid: <span style="{{ $kw }}">false</span> }, { status: 400 });
+  }
+  <span style="{{ $kw }}">const</span> ok = <span style="{{ $kw }}">await</span> <span style="{{ $fn }}">verifyUserPassword</span>(username, password);
+  <span style="{{ $kw }}">return</span> NextResponse.<span style="{{ $fn }}">json</span>({ valid: ok }, { status: ok ? 200 : 401 });
+}</code></pre>
     </div>
 </section>
 
