@@ -28,7 +28,7 @@
         <div class="flex flex-wrap gap-2">
             <span class="os-badge"><i class="fas fa-clock"></i>10 min setup</span>
             <span class="os-badge"><i class="fas fa-signal"></i>Intermediate</span>
-            <span class="os-badge os-badge-accent"><i class="fas fa-tag"></i>CasSystem.Client 2.0 · .NET 8</span>
+            <span class="os-badge os-badge-accent"><i class="fas fa-tag"></i>CasSystem.Client 2.1 · .NET 8 / .NET Framework 4.8</span>
         </div>
     </div>
 </section>
@@ -41,16 +41,18 @@
         <li><a href="#flow" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">3. SSO login &amp; callback</a></li>
         <li><a href="#middleware" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. Protect routes with middleware</a></li>
         <li><a href="#roles" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. Role checks &amp; logout</a></li>
+        <li><a href="#credential-linking" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. Credential linking (POST /auth/validate)</a></li>
     </ol>
 </nav>
 
 <section id="installation" class="mb-12">
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-2">1. NuGet installation</h2>
     <p class="text-sm text-[var(--color-muted)] leading-relaxed mb-4">
-        Add the <code class="os-code-inline">CasSystem.Client</code> package. It targets .NET 8 and ships the
-        <code class="os-code-inline">CasClient</code>, <code class="os-code-inline">CasConfig</code>, and
-        <code class="os-code-inline">CasAuthMiddleware</code> types. It references the
-        <code class="os-code-inline">Microsoft.AspNetCore.App</code> shared framework, so add it to an ASP.NET Core (web) project.
+        Add the <code class="os-code-inline">CasSystem.Client</code> package (<code class="os-code-inline">2.1.0+</code>).
+        It multi-targets <code class="os-code-inline">net8.0</code>, <code class="os-code-inline">netstandard2.0</code>, and
+        <code class="os-code-inline">net48</code> (.NET Framework 4.8). All targets include
+        <code class="os-code-inline">CasClient</code> and <code class="os-code-inline">CasConfig</code>; ASP.NET Core 8
+        projects also get <code class="os-code-inline">CasAuthMiddleware</code> and <code class="os-code-inline">AddCasClient()</code>.
     </p>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>.NET CLI</span></div>
@@ -246,6 +248,69 @@ HttpContext.Session.<span style="{{ $fn }}">Clear</span>();</code></pre>
                 <tr><td class="px-4 py-2.5"><code class="os-code-inline">UserHasAllRoles(user, ...roles)</code></td><td class="px-4 py-2.5">Static — check all of the given roles.</td></tr>
             </tbody>
         </table>
+    </div>
+</section>
+
+<section id="credential-linking" class="mb-12">
+    <h2 class="text-xl font-bold text-[var(--color-ink)] mb-2">6. Credential linking (POST /auth/validate)</h2>
+    <p class="text-sm text-[var(--color-muted)] leading-relaxed mb-4">
+        When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
+        CAS requires their password and validates it server-to-server against your application before saving the link.
+        Expose <code class="os-code-inline">POST /auth/validate</code> accepting
+        <code class="os-code-inline">{"username": "...", "password": "..."}</code> and returning
+        <code class="os-code-inline">200 {"valid": true}</code> on valid credentials (or <code class="os-code-inline">401 {"valid": false}</code> otherwise).
+    </p>
+
+    <div class="os-codeblock mb-4">
+        <div class="os-codeblock-head"><span>ASP.NET Core (.NET 8) — Program.cs</span></div>
+        <pre><code>app.<span style="{{ $fn }}">MapPost</span>(<span style="{{ $str }}">"/auth/validate"</span>, <span style="{{ $kw }}">async</span> (ValidateRequest req, UserService users) =&gt;
+{
+    <span style="{{ $kw }}">if</span> (<span style="{{ $kw }}">string</span>.<span style="{{ $fn }}">IsNullOrWhiteSpace</span>(req.Username) || <span style="{{ $kw }}">string</span>.<span style="{{ $fn }}">IsNullOrWhiteSpace</span>(req.Password))
+        <span style="{{ $kw }}">return</span> Results.<span style="{{ $fn }}">BadRequest</span>(<span style="{{ $kw }}">new</span> { valid = <span style="{{ $kw }}">false</span> });
+
+    <span style="{{ $kw }}">var</span> ok = <span style="{{ $kw }}">await</span> users.<span style="{{ $fn }}">VerifyPasswordAsync</span>(req.Username, req.Password);
+    <span style="{{ $kw }}">return</span> ok
+        ? Results.<span style="{{ $fn }}">Ok</span>(<span style="{{ $kw }}">new</span> { valid = <span style="{{ $kw }}">true</span> })
+        : Results.<span style="{{ $fn }}">Json</span>(<span style="{{ $kw }}">new</span> { valid = <span style="{{ $kw }}">false</span> }, statusCode: <span style="{{ $num }}">401</span>);
+});
+
+<span style="{{ $kw }}">record</span> <span style="{{ $fn }}">ValidateRequest</span>(<span style="{{ $kw }}">string</span> Username, <span style="{{ $kw }}">string</span> Password);</code></pre>
+    </div>
+
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>ASP.NET MVC (.NET Framework 4.8) — Controllers/AuthController.cs</span></div>
+        <pre><code><span style="{{ $kw }}">public class</span> <span style="{{ $fn }}">AuthController</span> : Controller
+{
+    [AllowAnonymous]
+    [HttpPost]
+    <span style="{{ $kw }}">public</span> ActionResult <span style="{{ $fn }}">Validate</span>(<span style="{{ $kw }}">string</span> username, <span style="{{ $kw }}">string</span> password)
+    {
+        <span style="{{ $kw }}">if</span> (<span style="{{ $kw }}">string</span>.<span style="{{ $fn }}">IsNullOrWhiteSpace</span>(username) || <span style="{{ $kw }}">string</span>.<span style="{{ $fn }}">IsNullOrWhiteSpace</span>(password))
+        {
+            Response.StatusCode = <span style="{{ $num }}">400</span>;
+            <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">Json</span>(<span style="{{ $kw }}">new</span> { valid = <span style="{{ $kw }}">false</span> });
+        }
+
+        <span style="{{ $kw }}">var</span> user = _usrRepository.<span style="{{ $fn }}">GetById</span>(x =&gt; x.Usr_UID.<span style="{{ $fn }}">ToLower</span>() == username.<span style="{{ $fn }}">Trim</span>().<span style="{{ $fn }}">ToLower</span>());
+        <span style="{{ $kw }}">if</span> (user == <span style="{{ $kw }}">null</span> || user.IsDeleted == <span style="{{ $kw }}">true</span> || user.IsActive != <span style="{{ $kw }}">true</span> ||
+            !PasswordHelper.<span style="{{ $fn }}">ValidatePassword</span>(password, user.Usr_Pwd))
+        {
+            Response.StatusCode = <span style="{{ $num }}">401</span>;
+            <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">Json</span>(<span style="{{ $kw }}">new</span> { valid = <span style="{{ $kw }}">false</span> });
+        }
+
+        <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">Json</span>(<span style="{{ $kw }}">new</span> { valid = <span style="{{ $kw }}">true</span> });
+    }
+}</code></pre>
+    </div>
+
+    <div class="os-alert mt-4">
+        <i class="fas fa-circle-info text-[var(--color-accent)] mt-0.5"></i>
+        <div>
+            CAS calls <code class="os-code-inline">{baseUrl}/auth/validate</code> server-to-server using the host from your registered
+            <code class="os-code-inline">callback_url</code> (or <code class="os-code-inline">server_config.validation_url</code> if configured).
+            Make sure this endpoint is reachable from the CAS server and exempt from CSRF anti-forgery tokens.
+        </div>
     </div>
 </section>
 

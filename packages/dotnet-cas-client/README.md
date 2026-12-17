@@ -164,6 +164,41 @@ public class AuthController : Controller
 }
 ```
 
+### 5. Credential Linking (`POST /auth/validate`)
+
+When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity, CAS requires their password and validates it server-to-server by calling `POST {baseUrl}/auth/validate` with `{ "username": "...", "password": "..." }`.
+
+Return `200 { "valid": true }` when the credentials match (and `401 { "valid": false }` otherwise):
+
+```csharp
+// ASP.NET MVC (.NET Framework 4.8) — Controllers/AuthController.cs
+public class AuthController : Controller
+{
+    [AllowAnonymous]
+    [HttpPost]
+    public ActionResult Validate(string username, string password)
+    {
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            Response.StatusCode = 400;
+            return Json(new { valid = false });
+        }
+
+        var user = _usrRepository.GetById(x => x.Usr_UID.ToLower() == username.Trim().ToLower());
+        if (user == null || user.IsDeleted == true || user.IsActive != true ||
+            !PasswordHelper.ValidatePassword(password, user.Usr_Pwd))
+        {
+            Response.StatusCode = 401;
+            return Json(new { valid = false });
+        }
+
+        return Json(new { valid = true });
+    }
+}
+```
+
+> Note: This endpoint is called server-to-server from the CAS server (using your registered `callback_url` host or `server_config.validation_url`), so it must be reachable from CAS and exempt from CSRF anti-forgery tokens.
+
 ## API Reference
 
 | Method | Description |
