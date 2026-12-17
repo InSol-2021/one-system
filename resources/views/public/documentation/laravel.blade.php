@@ -29,9 +29,9 @@
         <p class="text-lg text-[var(--color-muted)] leading-relaxed mb-5">{{ $laravelGuide['description'] }}</p>
         <div class="flex flex-wrap gap-2">
             <span class="os-badge">Composer package</span>
-            <span class="os-badge">Laravel 7 – 12</span>
+            <span class="os-badge">Laravel 7 – 13</span>
             <span class="os-badge">PHP 7.3 – 8.x</span>
-            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 1.0.4</span>
+            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 1.0.5</span>
         </div>
     </div>
 </section>
