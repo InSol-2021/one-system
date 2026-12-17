@@ -1,6 +1,6 @@
 # .NET CAS Client
 
-A .NET library for seamless integration with One System CAS (Central Authentication Service) SSO servers. Targets .NET 8 and works with ASP.NET Core 8.
+A .NET library for seamless integration with One System CAS (Central Authentication Service) SSO servers. Multi-targets `.NET 8`, `.NET Standard 2.0`, and `.NET Framework 4.8`.
 
 ## Features
 
@@ -13,9 +13,8 @@ A .NET library for seamless integration with One System CAS (Central Authenticat
 
 ## Requirements
 
-- .NET 8 SDK (the package targets `net8.0`).
-- An ASP.NET Core (web) host — the package references the `Microsoft.AspNetCore.App`
-  shared framework for `HttpContext`, `IServiceCollection`, and the middleware.
+- **.NET 8** (`net8.0`) — includes `CasClient`, `CasConfig`, `CasAuthMiddleware`, and `AddCasClient()` DI extensions.
+- **.NET Framework 4.8** (`net48`) or **.NET Standard 2.0** (`netstandard2.0`) — includes `CasClient` and `CasConfig` for classic ASP.NET MVC / WebForms / console / service apps.
 
 ## Installation
 
@@ -126,6 +125,41 @@ public class DashboardController : ControllerBase
         var user = HttpContext.Items["cas_user"] as Dictionary<string, object>;
         if (user == null) return Unauthorized();
         return Ok(new { user });
+    }
+}
+```
+
+### 4. .NET Framework 4.8 (ASP.NET MVC) Example
+
+```csharp
+using System.Threading.Tasks;
+using System.Web.Mvc;
+using CasSystem.Client;
+
+public class AuthController : Controller
+{
+    private static readonly CasClient Cas = new CasClient(new CasConfig
+    {
+        ServerUrl = "https://cas.muninfosys.com",
+        ClientId = "your_client_id",
+        ClientSecret = "your_client_secret",
+        CallbackUrl = "https://your-app.com/Auth/Callback"
+    });
+
+    public ActionResult Login()
+    {
+        return Redirect(Cas.GetLoginUrl());
+    }
+
+    public async Task<ActionResult> Callback(string token)
+    {
+        if (string.IsNullOrEmpty(token)) return RedirectToAction("Login");
+
+        var user = await Cas.ValidateTokenAsync(token);
+        if (user == null) return new HttpStatusCodeResult(401, "Invalid CAS token");
+
+        Session["cas_user"] = user;
+        return RedirectToAction("Index", "Home");
     }
 }
 ```

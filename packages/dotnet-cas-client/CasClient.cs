@@ -1,9 +1,8 @@
 using System.Collections.Concurrent;
-using System.Net.Http.Json;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Web;
 using Microsoft.Extensions.Logging;
 
 namespace CasSystem.Client;
@@ -54,7 +53,7 @@ public class CasClient
     public string GetLoginUrl(string? returnUrl = null)
     {
         var loginBase = string.IsNullOrEmpty(_config.PublicUrl) ? _config.ServerUrl : _config.PublicUrl;
-        return $"{loginBase.TrimEnd('/')}/sso/login?client_id={HttpUtility.UrlEncode(_config.ClientId)}";
+        return $"{loginBase.TrimEnd('/')}/sso/login?client_id={Uri.EscapeDataString(_config.ClientId)}";
     }
 
     /// <summary>Generate SSO token for a user via client credentials.</summary>
@@ -75,7 +74,8 @@ public class CasClient
 
             if (response.IsSuccessStatusCode)
             {
-                var data = await response.Content.ReadFromJsonAsync<Dictionary<string, object>>();
+                var json = await response.Content.ReadAsStringAsync();
+                var data = JsonSerializer.Deserialize<Dictionary<string, object>>(json);
                 if (data != null && data.ContainsKey("token")) return data;
             }
             return null;
@@ -168,7 +168,7 @@ public class CasClient
     {
         if (user.TryGetValue("roles", out var rolesObj) && rolesObj is JsonElement elem)
         {
-            var userRoles = elem.EnumerateArray().Select(r => r.GetString()).ToHashSet();
+            var userRoles = new HashSet<string?>(elem.EnumerateArray().Select(r => r.GetString()));
             return roles.Any(r => userRoles.Contains(r));
         }
         return false;
@@ -179,7 +179,7 @@ public class CasClient
     {
         if (user.TryGetValue("roles", out var rolesObj) && rolesObj is JsonElement elem)
         {
-            var userRoles = elem.EnumerateArray().Select(r => r.GetString()).ToHashSet();
+            var userRoles = new HashSet<string?>(elem.EnumerateArray().Select(r => r.GetString()));
             return roles.All(r => userRoles.Contains(r));
         }
         return false;
@@ -208,14 +208,38 @@ public class CasClient
         var payload = $"{method}|{uri}|{body}|{timestamp}|{_config.ClientId}";
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(_config.SignatureSecret));
         var hash = hmac.ComputeHash(Encoding.UTF8.GetBytes(payload));
-        return "sha256=" + Convert.ToHexString(hash).ToLowerInvariant();
+        return "sha256=" + ToHexLower(hash);
     }
 
     private static string ComputeMd5(string input)
     {
+#if NET5_0_OR_GREATER
         var hash = MD5.HashData(Encoding.UTF8.GetBytes(input));
-        return Convert.ToHexString(hash).ToLowerInvariant();
+#else
+        using var md5 = MD5.Create();
+        var hash = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
+#endif
+        return ToHexLower(hash);
     }
 
-    private record CacheEntry(Dictionary<string, object> Data, long Expires);
+    private static string ToHexLower(byte[] bytes)
+    {
+#if NET5_0_OR_GREATER
+        return Convert.ToHexString(bytes).ToLowerInvariant();
+#else
+        return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
+#endif
+    }
+
+    private sealed class CacheEntry
+    {
+        public Dictionary<string, object> Data { get; }
+        public long Expires { get; }
+
+        public CacheEntry(Dictionary<string, object> data, long expires)
+        {
+            Data = data;
+            Expires = expires;
+        }
+    }
 }

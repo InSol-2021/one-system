@@ -1,3 +1,4 @@
+#if NET8_0_OR_GREATER
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
@@ -110,3 +111,4 @@ public static class CasServiceExtensions
         return services;
     }
 }
+#endif
