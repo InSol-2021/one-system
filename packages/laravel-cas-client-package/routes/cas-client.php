@@ -22,5 +22,5 @@ Route::prefix(config('cas-client.routes.prefix', 'cas'))
 
 // One System looks for it at this address. The api middleware asks for no CSRF token.
 if (config('cas-client.credential_check.enabled', true)) {
-    Route::middleware(['api'])->post('/auth/validate', [CasController::class, 'validateCredentials'])->name('cas.validate.global');
+    Route::post('/auth/validate', [CasController::class, 'validateCredentials'])->middleware(['api'])->name('cas.validate.global');
 }
