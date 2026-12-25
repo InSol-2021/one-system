@@ -22,6 +22,10 @@ return new class extends Migration {
         ];
 
         foreach ($targets as $table => $columns) {
+            // Installations from August 2025 store the codes as JSON, which cannot hold
+            // an encrypted value.
+            DB::statement("ALTER TABLE {$table} ALTER COLUMN two_factor_backup_codes TYPE TEXT USING two_factor_backup_codes::text");
+
             DB::table($table)->orderBy('id')->each(function ($row) use ($table, $columns) {
                 $updates = [];
 
