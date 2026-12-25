@@ -15,18 +15,31 @@ use Illuminate\Contracts\Validation\ValidationRule;
  *   working); such callbacks are labelled "Insecure callback" in the admin UI.
  *   Set CAS_ALLOW_HTTP_CALLBACKS=false once all clients have moved to HTTPS.
  * - Every other scheme (javascript:, data:, ftp:, ...) is rejected.
+ * - An address with a user name or password is rejected: all users see it.
  */
 class CallbackUrlPolicy implements ValidationRule
 {
+    /** What the column holds. */
+    private const MAX_LENGTH = 255;
+
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
-        $scheme = strtolower((string) parse_url((string) $value, PHP_URL_SCHEME));
-        $host = (string) parse_url((string) $value, PHP_URL_HOST);
+        $url = parse_url((string) $value) ?: [];
+        $scheme = strtolower($url['scheme'] ?? '');
+        $host = $url['host'] ?? '';
 
         if (! in_array($scheme, ['http', 'https'], true) || $host === '') {
             $fail('The callback URL must be an http(s) URL with a host.');
 
             return;
+        }
+
+        if (isset($url['user']) || isset($url['pass'])) {
+            $fail('The callback URL must not contain a user name or password: all users see it.');
+        }
+
+        if (mb_strlen((string) $value) > self::MAX_LENGTH) {
+            $fail('The callback URL must not be longer than ' . self::MAX_LENGTH . ' characters.');
         }
 
         if ($scheme === 'http' && ! self::isLocal($host) && ! config('app.allow_http_callbacks')) {

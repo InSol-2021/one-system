@@ -1,6 +1,7 @@
 @extends('admin.layouts.app')
 
 @section('content')
+@include('partials.page-error')
 <div class="min-h-screen bg-[var(--color-canvas)] py-8">
     <div class="os-container">
         {{-- Header --}}

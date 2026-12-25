@@ -31,6 +31,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+import { currentPage, rememberPage, withBasePath } from './addresses.js';
 import type { CasAuthContext, CasUser } from './types.js';
 
 // ---------------------------------------------------------------------------
@@ -49,13 +50,13 @@ export interface CasProviderProps {
 
   /**
    * Custom endpoint that returns the current user JSON.
-   * @default '/api/cas/user'
+   * @default '/api/cas/user', below the `basePath` of the app
    */
   userEndpoint?: string;
 
   /**
    * Custom endpoint for logout.
-   * @default '/api/cas/logout'
+   * @default '/api/cas/logout', below the `basePath` of the app
    */
   logoutEndpoint?: string;
 
@@ -88,8 +89,8 @@ export interface CasProviderProps {
  */
 export function CasProvider({
   children,
-  userEndpoint = '/api/cas/user',
-  logoutEndpoint = '/api/cas/logout',
+  userEndpoint = withBasePath('/api/cas/user'),
+  logoutEndpoint = withBasePath('/api/cas/logout'),
   loginUrl: loginUrlProp,
   casServerUrl,
   casClientId,
@@ -137,6 +138,11 @@ export function CasProvider({
 
   const login = useCallback(
     (returnUrl?: string) => {
+      // onClick={login} passes an event.
+      if (typeof returnUrl !== 'string') returnUrl = undefined;
+      // The current page is the default of CasLoginButton, and that can be the login page itself.
+      if (returnUrl && returnUrl !== currentPage()) rememberPage(returnUrl);
+
       if (loginUrlProp) {
         const url = new URL(loginUrlProp);
         if (returnUrl) url.searchParams.set('returnUrl', returnUrl);
@@ -147,7 +153,7 @@ export function CasProvider({
       if (casServerUrl && casClientId) {
         const callback =
           casCallbackUrl ??
-          `${window.location.origin}/api/cas/callback`;
+          window.location.origin + withBasePath('/api/cas/callback');
 
         const callbackWithReturn = new URL(callback);
         if (returnUrl) callbackWithReturn.searchParams.set('returnUrl', returnUrl);
@@ -162,7 +168,7 @@ export function CasProvider({
       }
 
       // Fallback — redirect to a local login page
-      const url = new URL('/login', window.location.origin);
+      const url = new URL(withBasePath('/login'), window.location.origin);
       if (returnUrl) url.searchParams.set('returnUrl', returnUrl);
       window.location.href = url.toString();
     },
@@ -173,13 +179,15 @@ export function CasProvider({
     try {
       await fetch(logoutEndpoint, {
         method: 'POST',
+        headers: { Accept: 'application/json' },
         credentials: 'same-origin',
       });
     } catch {
       // Ignore — cookie might already be gone
     }
-    setUser(null);
-    window.location.href = '/';
+    // `user` stays until the next page is there. Without it, CasProtectedRoute would send the
+    // visitor to the CAS server, which would sign them in again.
+    window.location.href = process.env.__NEXT_ROUTER_BASEPATH || '/';
   }, [logoutEndpoint]);
 
   const refresh = useCallback(async () => {

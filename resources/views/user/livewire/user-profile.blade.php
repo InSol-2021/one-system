@@ -84,6 +84,13 @@
                                 >
                                 @error('email') <span class="mt-1 block text-sm text-[var(--color-danger)]">{{ $message }}</span> @enderror
                             </div>
+
+                            <div class="md:col-span-2">
+                                <label class="os-label" for="profile-password">Current password</label>
+                                <input id="profile-password" type="password" wire:model="passwordCheck" class="os-input" autocomplete="current-password">
+                                <p class="mt-1 text-xs text-[var(--color-muted)]">Needed only to change your email address. We send a link to the new address to confirm it.</p>
+                                @error('passwordCheck') <span class="mt-1 block text-sm text-[var(--color-danger)]">{{ $message }}</span> @enderror
+                            </div>
                         </div>
 
                         <div class="flex items-center justify-between border-t border-[var(--color-line)] pt-6">
@@ -165,6 +172,7 @@
                                                 <li>At least 8 characters long</li>
                                                 <li>Include uppercase and lowercase letters</li>
                                                 <li>Include numbers and special characters</li>
+                                                <li>Not a common word or a name with a few characters added</li>
                                             </ul>
                                         </div>
                                         <div class="flex gap-3">
@@ -193,98 +201,7 @@
                             @endif
                         </div>
 
-                        {{-- Two-factor authentication --}}
-                        <div class="os-card os-card-pad">
-                            <div class="mb-6 flex items-center justify-between gap-4">
-                                <div class="flex items-center gap-3">
-                                    <span class="os-icon-tile os-icon-tile-ink"><i class="fa-solid fa-shield-halved"></i></span>
-                                    <div>
-                                        <h3 class="text-base font-semibold text-[var(--color-ink)]">Two-factor authentication</h3>
-                                        <p class="text-sm text-[var(--color-muted)]">Add an extra layer of security to your account.</p>
-                                    </div>
-                                </div>
-
-                                @if($user && $user->two_factor_enabled)
-                                    <div class="flex items-center gap-4">
-                                        <span class="os-badge"><span class="h-1.5 w-1.5 rounded-full bg-[var(--color-success)]"></span>Enabled</span>
-                                        <button
-                                            wire:click="disable2FA"
-                                            wire:confirm="Are you sure you want to disable two-factor authentication?"
-                                            class="os-btn os-btn-secondary text-[var(--color-danger)]"
-                                        >
-                                            Disable 2FA
-                                        </button>
-                                    </div>
-                                @else
-                                    <div class="flex items-center gap-4">
-                                        <span class="os-badge"><span class="h-1.5 w-1.5 rounded-full bg-[var(--color-faint)]"></span>Disabled</span>
-                                        <button
-                                            wire:click="setup2FA"
-                                            class="os-btn os-btn-primary"
-                                        >
-                                            <i class="fa-solid fa-plus"></i>
-                                            Enable 2FA
-                                        </button>
-                                    </div>
-                                @endif
-                            </div>
-
-                            @if($show2FAForm)
-                                <div class="space-y-6 border-t border-[var(--color-line)] pt-6">
-                                    <div class="rounded-[var(--radius-md)] border border-[var(--color-line)] bg-[var(--color-surface-2)] p-4">
-                                        <h4 class="mb-3 font-medium text-[var(--color-ink)]">Setup instructions</h4>
-                                        <ol class="space-y-2 text-sm text-[var(--color-ink-2)]">
-                                            <li class="flex items-start gap-2">
-                                                <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)]">1</span>
-                                                <span>Install Google Authenticator or similar app on your phone</span>
-                                            </li>
-                                            <li class="flex items-start gap-2">
-                                                <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)]">2</span>
-                                                <span>Scan the QR code below or enter the secret key manually</span>
-                                            </li>
-                                            <li class="flex items-start gap-2">
-                                                <span class="mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[var(--color-accent-soft)] text-xs font-semibold text-[var(--color-accent)]">3</span>
-                                                <span>Enter the 6-digit code from your app to verify</span>
-                                            </li>
-                                        </ol>
-                                    </div>
-
-                                    @if($twoFactorQrCode)
-                                        <div class="rounded-[var(--radius-md)] border border-dashed border-[var(--color-line-strong)] bg-[var(--color-surface)] p-6 text-center">
-                                            <img src="{{ $twoFactorQrCode }}" alt="QR Code" class="mx-auto mb-4">
-                                            <p class="rounded-[var(--radius-xs)] bg-[var(--color-surface-2)] p-2 font-mono text-xs text-[var(--color-muted)]">{{ $twoFactorSecret }}</p>
-                                        </div>
-                                    @endif
-
-                                    <div class="mx-auto max-w-xs">
-                                        <label class="os-label">Verification code</label>
-                                        <input
-                                            type="text"
-                                            wire:model="twoFactorCode"
-                                            class="os-input text-center font-mono text-lg tracking-[0.3em]"
-                                            placeholder="000000"
-                                            maxlength="6"
-                                        >
-                                    </div>
-
-                                    <div class="flex items-center justify-center gap-4">
-                                        <button
-                                            wire:click="enable2FA"
-                                            class="os-btn os-btn-primary"
-                                        >
-                                            <i class="fa-solid fa-circle-check"></i>
-                                            Enable 2FA
-                                        </button>
-                                        <button
-                                            wire:click="$set('show2FAForm', false)"
-                                            class="os-btn os-btn-secondary"
-                                        >
-                                            Cancel
-                                        </button>
-                                    </div>
-                                </div>
-                            @endif
-                        </div>
+                        @include('livewire.partials.two-factor')
                     </div>
 
                 @elseif($activeTab === 'systems')
@@ -382,7 +299,8 @@
     </div>
 
     @if($message)
-        <div class="fixed bottom-4 right-4 z-50" wire:key="message-{{ now() }}">
+        <div class="fixed bottom-4 right-4 z-50" wire:key="message-{{ now() }}"
+             x-data x-init="setTimeout(() => $wire.clearMessage(), 5000)">
             <div class="os-card pointer-events-auto overflow-hidden border-l-4 {{ $messageType === 'success' ? 'border-l-[var(--color-success)]' : 'border-l-[var(--color-danger)]' }}" style="min-width: 320px; max-width: 400px; box-shadow: var(--shadow-lg);">
                 <div class="p-4">
                     <div class="flex items-center">
@@ -407,11 +325,5 @@
                 </div>
             </div>
         </div>
-
-        <script>
-            setTimeout(() => {
-            @this.call('clearMessage');
-            }, 5000);
-        </script>
     @endif
 </div>

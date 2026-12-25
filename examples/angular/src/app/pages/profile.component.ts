@@ -55,7 +55,7 @@ export class ProfileComponent {
     return this.localSession.isLocalSession() ? 'local account' : 'CAS SSO';
   }
 
-  /** Session-aware logout (local: clear in place; CAS: bounce through CAS). */
+  /** End the session of this app. The session at One System stays open. */
   signOut(): void {
     if (this.localSession.isLocalSession()) {
       this.localSession.signOutLocal();

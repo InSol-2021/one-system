@@ -2,44 +2,38 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Seeder;
 use App\Models\ClientSystem;
+use Illuminate\Database\Seeder;
 
+/**
+ * A client system on the developer's own computer.
+ */
 class ClientSystemSeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
+    private const NAME = 'Laravel Customer Portal';
+    private const CLIENT_ID = 'laravel_customer_portal_id';
+
     public function run(): void
     {
-        $clientSystems = [
-            [
-                'name' => 'Laravel Customer Portal',
-                'description' => 'Laravel-based customer portal with e-commerce features',
-                'callback_url' => 'http://127.0.0.1:9001/cas/callback',
-                'client_id' => 'laravel_customer_portal_id',
-                // Generated per seed run and stored hashed by the model mutator.
-                'client_secret' => bin2hex(random_bytes(32)),
-                'webhook_secret' => bin2hex(random_bytes(32)),
-                'allowed_scopes' => ['read', 'write', 'orders'],
-                'is_active' => true,
-                'credentials_viewed' => true,
-                'server_config' => [
-                    'domain' => 'http://127.0.0.1:9001',
-                    'signature_validation_enabled' => true,
-                ],
-            ]
-        ];
-
-        foreach ($clientSystems as $systemData) {
-            // Persist via the model so the client_secret/webhook_secret mutators
-            // hash the values at rest. Plaintext is never stored.
-            ClientSystem::updateOrCreate(
-                ['name' => $systemData['name']],
-                $systemData
-            );
+        if (ClientSystem::where('client_id', self::CLIENT_ID)->orWhere('name', self::NAME)->exists()) {
+            return;
         }
 
-        $this->command->info('✅ Created ' . count($clientSystems) . ' client systems with clean migration structure');
+        $secret = bin2hex(random_bytes(32));
+
+        ClientSystem::create([
+            'name' => self::NAME,
+            'description' => 'Laravel-based customer portal with e-commerce features',
+            'callback_url' => 'http://127.0.0.1:9001/cas/callback',
+            'client_id' => self::CLIENT_ID,
+            'client_secret' => $secret,
+            'allowed_scopes' => ['read', 'write', 'orders'],
+            'is_active' => true,
+            'credentials_viewed' => true,
+        ]);
+
+        $this->command->warn('Created the client system "' . self::NAME . '". Its secret is shown only once:');
+        $this->command->line('  Client ID: ' . self::CLIENT_ID);
+        $this->command->line("  Client secret: {$secret}");
     }
 }

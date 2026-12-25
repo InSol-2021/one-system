@@ -6,7 +6,7 @@
                 <div>
                     <p class="os-eyebrow">Access control</p>
                     <h1 class="mt-1 text-2xl font-semibold tracking-tight text-[var(--color-ink)]">IP whitelist management</h1>
-                    <p class="mt-1 text-sm text-[var(--color-muted)]">Control access to your CAS system by IP address.</p>
+                    <p class="mt-1 text-sm text-[var(--color-muted)]">Limit which servers can request and check sign-in tokens. The sign-in and admin pages are not affected.</p>
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <button wire:click="addCurrentIp"
@@ -45,137 +45,132 @@
         </div>
     </div>
 
-    @if($loading)
-        <div class="flex h-64 items-center justify-center gap-3">
-            <i class="fa-solid fa-circle-notch fa-spin text-2xl text-[var(--color-accent)]"></i>
-            <span class="text-[var(--color-muted)]">Loading IP whitelist...</span>
-        </div>
-    @endif
-
-    @if(!$loading)
-        <div class="os-container pb-10">
-            @if(empty($ipEntries))
-                <div class="os-card os-card-pad text-center">
-                    <div class="mx-auto">
-                        <span class="os-icon-tile os-icon-tile-ink mx-auto h-12 w-12 text-lg">
-                            <i class="fa-solid fa-shield-halved"></i>
-                        </span>
-                    </div>
-                    <h3 class="mt-4 text-sm font-medium text-[var(--color-ink)]">No IP whitelist entries</h3>
-                    <p class="mt-1 text-sm text-[var(--color-muted)]">Start by adding your current IP address or creating specific rules.</p>
-                    <div class="mt-6 flex justify-center gap-3">
-                        <button wire:click="addCurrentIp" class="os-btn os-btn-secondary">
-                            Add current IP
-                        </button>
-                        <button wire:click="$set('showCreateForm', true)" class="os-btn os-btn-primary">
-                            Add IP rule
-                        </button>
-                    </div>
+    <div class="os-container pb-10">
+        @if($ipEntries->isEmpty())
+            <div class="os-card os-card-pad text-center">
+                <div class="mx-auto">
+                    <span class="os-icon-tile os-icon-tile-ink mx-auto h-12 w-12 text-lg">
+                        <i class="fa-solid fa-shield-halved"></i>
+                    </span>
                 </div>
-            @else
-                <div class="os-card overflow-hidden">
-                    <ul class="divide-y divide-[var(--color-line)]">
-                        @foreach($ipEntries as $entry)
-                            <li wire:key="ip-entry-{{ $entry['id'] }}" class="px-6 py-4">
-                                @if($editingEntryId === $entry['id'])
-                                    <!-- Edit Form -->
-                                    <form wire:submit.prevent="updateIpEntry">
-                                        <div class="mb-4 grid gap-4 md:grid-cols-4">
-                                            <div>
-                                                <label class="os-label">IP address</label>
-                                                <input type="text" wire:model="editIpAddress" required
-                                                       class="os-input">
-                                                @error('editIpAddress') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
-                                            </div>
-                                            <div>
-                                                <label class="os-label">Subnet mask</label>
-                                                <input type="number" wire:model="editSubnetMask" min="1" max="32"
-                                                       class="os-input"
-                                                       placeholder="24">
-                                                @error('editSubnetMask') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
-                                            </div>
-                                            <div>
-                                                <label class="os-label">Status</label>
-                                                <select wire:model="editStatus" required
-                                                        class="os-input">
-                                                    <option value="active">Active</option>
-                                                    <option value="inactive">Inactive</option>
-                                                </select>
-                                            </div>
-                                            <div class="flex items-end">
-                                                <div class="flex gap-2">
-                                                    <button type="submit" class="os-btn os-btn-primary">
-                                                        Save
-                                                    </button>
-                                                    <button type="button" wire:click="cancelEdit" class="os-btn os-btn-ghost">
-                                                        Cancel
-                                                    </button>
-                                                </div>
-                                            </div>
+                <h3 class="mt-4 text-sm font-medium text-[var(--color-ink)]">Every address is accepted</h3>
+                <p class="mt-1 text-sm text-[var(--color-muted)]">As soon as one rule is active, only matching addresses are. Add the servers of all client applications.</p>
+                <div class="mt-6 flex justify-center gap-3">
+                    <button wire:click="addCurrentIp" class="os-btn os-btn-secondary">
+                        Add current IP
+                    </button>
+                    <button wire:click="$set('showCreateForm', true)" class="os-btn os-btn-primary">
+                        Add IP rule
+                    </button>
+                </div>
+            </div>
+        @else
+            <div class="os-card overflow-hidden">
+                <ul class="divide-y divide-[var(--color-line)]">
+                    @foreach($ipEntries as $entry)
+                        <li wire:key="ip-entry-{{ $entry->id }}" class="px-6 py-4">
+                            @if($editingEntryId === $entry->id)
+                                <!-- Edit Form -->
+                                <form wire:submit.prevent="updateIpEntry">
+                                    <div class="mb-4 grid gap-4 md:grid-cols-4">
+                                        <div>
+                                            <label class="os-label">IP address</label>
+                                            <input type="text" wire:model="editIpAddress" required
+                                                   class="os-input">
+                                            @error('editIpAddress') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                                         </div>
                                         <div>
-                                            <label class="os-label">Description</label>
-                                            <input type="text" wire:model="editDescription"
-                                                   class="os-input">
-                                            @error('editDescription') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
+                                            <label class="os-label">Subnet mask</label>
+                                            <input type="number" wire:model="editSubnetMask" min="1" max="128"
+                                                   class="os-input"
+                                                   placeholder="24">
+                                            @error('editSubnetMask') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                                         </div>
-                                    </form>
-                                @else
-                                    <div class="flex items-center justify-between gap-4">
-                                        <div class="flex-1">
-                                            <div class="flex items-center gap-3">
-                                                <span class="font-mono text-lg font-semibold text-[var(--color-ink)]">{{ $entry['rule_display'] }}</span>
-                                                @if($entry['is_active'])
-                                                    <span class="os-badge os-alert-success">
-                                                        Active
-                                                    </span>
-                                                @else
-                                                    <span class="os-badge">
-                                                        Inactive
-                                                    </span>
-                                                @endif
+                                        <div>
+                                            <label class="os-label">Status</label>
+                                            <select wire:model.boolean="editIsActive" required
+                                                    class="os-input">
+                                                <option value="1">Active</option>
+                                                <option value="0">Inactive</option>
+                                            </select>
+                                        </div>
+                                        <div class="flex items-end">
+                                            <div class="flex gap-2">
+                                                <button type="submit" class="os-btn os-btn-primary">
+                                                    Save
+                                                </button>
+                                                <button type="button" wire:click="cancelEdit" class="os-btn os-btn-ghost">
+                                                    Cancel
+                                                </button>
                                             </div>
-                                            <p class="mt-1 text-sm text-[var(--color-muted)]">{{ $entry['description'] }}</p>
-                                            <p class="text-xs text-[var(--color-faint)]">Added {{ \Carbon\Carbon::parse($entry['created_at'])->diffForHumans() }}</p>
-                                        </div>
-                                        <div class="flex items-center gap-1">
-                                            <button wire:click="startEdit({{ $entry['id'] }})"
-                                                    wire:key="edit-btn-{{ $entry['id'] }}"
-                                                    class="os-btn os-btn-ghost text-sm">
-                                                <i class="fa-solid fa-pen"></i>
-                                                Edit
-                                            </button>
-                                            <button wire:click="toggleEntryStatus({{ $entry['id'] }})"
-                                                    wire:key="toggle-btn-{{ $entry['id'] }}"
-                                                    class="os-btn os-btn-ghost text-sm"
-                                                    wire:loading.attr="disabled"
-                                                    wire:target="toggleEntryStatus({{ $entry['id'] }})">
-                                                <i class="fa-solid fa-bolt" wire:loading.remove wire:target="toggleEntryStatus({{ $entry['id'] }})"></i>
-                                                <i class="fa-solid fa-circle-notch fa-spin" wire:loading wire:target="toggleEntryStatus({{ $entry['id'] }})"></i>
-                                                <span wire:loading.remove wire:target="toggleEntryStatus({{ $entry['id'] }})">{{ $entry['is_active'] ? 'Disable' : 'Enable' }}</span>
-                                                <span wire:loading wire:target="toggleEntryStatus({{ $entry['id'] }})">Processing...</span>
-                                            </button>
-                                            <button wire:click="deleteIpEntry({{ $entry['id'] }})"
-                                                    wire:key="delete-btn-{{ $entry['id'] }}"
-                                                    wire:confirm="Are you sure you want to delete this IP whitelist entry?"
-                                                    class="os-btn os-btn-ghost text-sm text-[var(--color-danger)]"
-                                                    wire:loading.attr="disabled"
-                                                    wire:target="deleteIpEntry({{ $entry['id'] }})">
-                                                <i class="fa-solid fa-trash-can" wire:loading.remove wire:target="deleteIpEntry({{ $entry['id'] }})"></i>
-                                                <i class="fa-solid fa-circle-notch fa-spin" wire:loading wire:target="deleteIpEntry({{ $entry['id'] }})"></i>
-                                                <span wire:loading.remove wire:target="deleteIpEntry({{ $entry['id'] }})">Delete</span>
-                                                <span wire:loading wire:target="deleteIpEntry({{ $entry['id'] }})">Deleting...</span>
-                                            </button>
                                         </div>
                                     </div>
-                                @endif
-                            </li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
-        </div>
-    @endif
+                                    <div>
+                                        <label class="os-label">Description</label>
+                                        <input type="text" wire:model="editDescription"
+                                               class="os-input">
+                                        @error('editDescription') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
+                                    </div>
+                                </form>
+                            @else
+                                <div class="flex items-center justify-between gap-4">
+                                    <div class="flex-1">
+                                        <div class="flex items-center gap-3">
+                                            <span class="font-mono text-lg font-semibold text-[var(--color-ink)]">{{ $entry->rule() }}</span>
+                                            @if($entry->expires_at?->isPast())
+                                                <span class="os-badge os-alert-danger">
+                                                    Expired
+                                                </span>
+                                            @elseif($entry->is_active)
+                                                <span class="os-badge os-alert-success">
+                                                    Active
+                                                </span>
+                                            @else
+                                                <span class="os-badge">
+                                                    Inactive
+                                                </span>
+                                            @endif
+                                        </div>
+                                        <p class="mt-1 text-sm text-[var(--color-muted)]">{{ $entry->description }}</p>
+                                        <p class="text-xs text-[var(--color-faint)]">Added {{ $entry->created_at?->diffForHumans() }}</p>
+                                    </div>
+                                    <div class="flex items-center gap-1">
+                                        <button wire:click="startEdit({{ $entry->id }})"
+                                                wire:key="edit-btn-{{ $entry->id }}"
+                                                class="os-btn os-btn-ghost text-sm">
+                                            <i class="fa-solid fa-pen"></i>
+                                            Edit
+                                        </button>
+                                        <button wire:click="toggleEntryStatus({{ $entry->id }})"
+                                                wire:key="toggle-btn-{{ $entry->id }}"
+                                                class="os-btn os-btn-ghost text-sm"
+                                                wire:loading.attr="disabled"
+                                                wire:target="toggleEntryStatus({{ $entry->id }})">
+                                            <i class="fa-solid fa-bolt" wire:loading.remove wire:target="toggleEntryStatus({{ $entry->id }})"></i>
+                                            <i class="fa-solid fa-circle-notch fa-spin" wire:loading wire:target="toggleEntryStatus({{ $entry->id }})"></i>
+                                            <span wire:loading.remove wire:target="toggleEntryStatus({{ $entry->id }})">{{ $entry->is_active ? 'Disable' : 'Enable' }}</span>
+                                            <span wire:loading wire:target="toggleEntryStatus({{ $entry->id }})">Processing...</span>
+                                        </button>
+                                        <button wire:click="deleteIpEntry({{ $entry->id }})"
+                                                wire:key="delete-btn-{{ $entry->id }}"
+                                                wire:confirm="Are you sure you want to delete this IP whitelist entry?"
+                                                class="os-btn os-btn-ghost text-sm text-[var(--color-danger)]"
+                                                wire:loading.attr="disabled"
+                                                wire:target="deleteIpEntry({{ $entry->id }})">
+                                            <i class="fa-solid fa-trash-can" wire:loading.remove wire:target="deleteIpEntry({{ $entry->id }})"></i>
+                                            <i class="fa-solid fa-circle-notch fa-spin" wire:loading wire:target="deleteIpEntry({{ $entry->id }})"></i>
+                                            <span wire:loading.remove wire:target="deleteIpEntry({{ $entry->id }})">Delete</span>
+                                            <span wire:loading wire:target="deleteIpEntry({{ $entry->id }})">Deleting...</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </div>
+        @endif
+    </div>
 
     @if($showCreateForm)
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-[var(--color-ink)]/40 p-4" wire:click.self="cancelCreate">
@@ -192,11 +187,11 @@
                         </div>
                         <div>
                             <label class="os-label">Subnet mask (optional)</label>
-                            <input type="number" wire:model="subnet_mask" min="1" max="32"
+                            <input type="number" wire:model="subnet_mask" min="1" max="128"
                                    class="os-input"
                                    placeholder="24">
                             @error('subnet_mask') <span class="mt-1 block text-sm text-[var(--color-danger)]">{{ $message }}</span> @enderror
-                            <p class="mt-1 text-xs text-[var(--color-faint)]">Leave empty for single IP, use 24 for /24 subnet, etc.</p>
+                            <p class="mt-1 text-xs text-[var(--color-faint)]">Leave empty for a single address. Use 24 for a /24 network, or 64 for an IPv6 /64.</p>
                         </div>
                         <div>
                             <label class="os-label">Description</label>
@@ -273,7 +268,11 @@
                                 </div>
                             @endif
                             <div class="text-xs text-[var(--color-faint)]">
-                                Tested against {{ $testResult['total_rules'] }} active rule(s)
+                                @if($testResult['total_rules'])
+                                    Tested against {{ $testResult['total_rules'] }} active rule(s)
+                                @else
+                                    No rule is active, so every address is accepted
+                                @endif
                             </div>
                         </div>
                     </div>

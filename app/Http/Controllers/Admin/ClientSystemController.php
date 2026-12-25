@@ -3,387 +3,196 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use App\Models\ClientSystem;
-use App\Models\AuditLog;
-use App\Models\IpWhitelist;
 use App\Models\SsoToken;
-use App\Models\User;
+use App\Rules\CallbackUrlPolicy;
+use Closure;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
+/**
+ * JSON API for client systems. The routes admit active administrators only.
+ */
 class ClientSystemController extends Controller
 {
-    /**
-     * Resolve the acting user and ensure they are an authenticated admin.
-     *
-     * Defense-in-depth on top of route middleware: returns a JSON error
-     * response when the session does not map to an active admin user, or null
-     * when the request may proceed.
-     */
-    protected function denyUnlessAdmin(): ?\Illuminate\Http\JsonResponse
+    public function index(): JsonResponse
     {
-        $userId = session('user_id');
+        $lastAccessed = SsoToken::query()
+            ->groupBy('client_system_id')
+            ->selectRaw('client_system_id, MAX(created_at) AS last_accessed')
+            ->pluck('last_accessed', 'client_system_id');
 
-        if (!$userId) {
-            return response()->json(['error' => 'Unauthorized'], 401);
-        }
-
-        $user = User::find($userId);
-
-        if (!$user || $user->role !== 'admin') {
-            return response()->json(['error' => 'Forbidden'], 403);
-        }
-
-        return null;
-    }
-
-    public function index()
-    {
-        if ($denied = $this->denyUnlessAdmin()) {
-            return $denied;
-        }
-
-        $userId = session('user_id');
-
-        try {
-            $clientSystems = ClientSystem::select(
-                    'id',
-                    'name',
-                    'domain',
-                    'callback_url',
-                    'client_id',
-                    'status',
-                    'last_accessed',
-                    'credentials_shown',
-                    'credentials_viewed_at',
-                    'credentials_regenerated_at',
-                    'created_at'
-                )
-                ->orderBy('created_at', 'desc')
-                ->get();
-
-            $clientSystemsWithStatus = $clientSystems->map(function ($system) {
-                return [
-                    'id' => $system->id,
-                    'name' => $system->name,
-                    'domain' => $system->domain,
-                    'callback_url' => $system->callback_url,
-                    'client_id' => $system->client_id,
-                    'status' => $system->status,
-                    'last_accessed' => $system->last_accessed,
-                    'created_at' => $system->created_at,
+        return response()->json([
+            'success' => true,
+            'client_systems' => ClientSystem::orderByDesc('created_at')->get()->map(
+                fn (ClientSystem $client) => $this->present($client) + [
+                    'last_accessed' => $lastAccessed[$client->id] ?? null,
                     'security_status' => [
-                        'credentials_shown' => (bool) $system->credentials_shown,
-                        'credentials_viewed_at' => $system->credentials_viewed_at,
-                        'credentials_regenerated_at' => $system->credentials_regenerated_at,
-                        'can_view_credentials' => !$system->credentials_shown,
-                    ]
-                ];
-            });
-
-            return response()->json([
-                'success' => true,
-                'client_systems' => $clientSystemsWithStatus
-            ]);
-        } catch (\Exception $e) {
-            Log::error('Failed to fetch client systems', ['error' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to fetch client systems'
-            ], 500);
-        }
+                        'credentials_shown' => (bool) $client->credentials_shown,
+                        'credentials_viewed_at' => $client->credentials_viewed_at,
+                        'credentials_regenerated_at' => $client->credentials_regenerated_at,
+                        'can_view_credentials' => ! $client->credentials_shown,
+                    ],
+                ]
+            ),
+        ]);
     }
 
-    public function store(Request $request)
+    public function store(Request $request): JsonResponse
     {
-        if ($denied = $this->denyUnlessAdmin()) {
-            return $denied;
-        }
-
-        $userId = session('user_id');
-
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'domain' => 'required|url',
-            'callback_url' => 'required|url',
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255', $this->nameNotTaken()],
+            'description' => ['nullable', 'string', 'max:500'],
+            'callback_url' => ['required', 'url', new CallbackUrlPolicy()],
         ]);
 
-        $clientId = 'client_' . bin2hex(random_bytes(8));
-        $plainClientSecret = bin2hex(random_bytes(32));
-        $plainWebhookSecret = bin2hex(random_bytes(32));
+        $secret = ClientSystem::newSecret();
+        $client = ClientSystem::create($data + [
+            'client_secret' => $secret,
+            'client_id' => 'client_' . bin2hex(random_bytes(8)),
+            'allowed_scopes' => ['read', 'write'],
+            'is_active' => true,
+            'credentials_viewed' => false,
+            'credentials_shown' => false,
+            'server_config' => [],
+        ]);
 
-        try {
-            // Plaintext secrets are passed to the model, whose mutators hash
-            // them at rest. The plaintext is returned to the admin once below.
-            $clientSystem = ClientSystem::create([
-                'name' => $request->name,
-                'domain' => $request->domain,
-                'callback_url' => $request->callback_url,
-                'client_id' => $clientId,
-                'client_secret' => $plainClientSecret,
-                'signature_validation_enabled' => true,
-                'webhook_secret' => $plainWebhookSecret,
-                'status' => 'active',
-                'is_active' => true,
-                'credentials_shown' => false,
-            ]);
+        $client->audit('client_system_created', 'create_client_system', "Created client system: {$client->name}", [
+            'callback_url' => $client->callback_url,
+        ]);
 
-            AuditLog::create([
-                'user_id' => $userId,
-                'client_system_id' => $clientSystem->id,
-                'event_type' => 'client_system_created',
-                'action' => 'create_client_system',
-                'description' => "Created client system: {$request->name}",
-                'details' => [
-                    'client_system_name' => $request->name,
-                    'domain' => $request->domain,
-                    'client_id' => $clientSystem->client_id,
-                    'credentials_generated' => true
-                ],
-                'success' => true,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Client system created successfully',
-                'client_system' => [
-                    'id' => $clientSystem->id,
-                    'name' => $clientSystem->name,
-                    'domain' => $clientSystem->domain,
-                    'callback_url' => $clientSystem->callback_url,
-                    'client_id' => $clientSystem->client_id,
-                    'status' => $clientSystem->status,
-                    'created_at' => $clientSystem->created_at,
-                ],
-                'sensitive_credentials' => [
-                    'client_secret' => $plainClientSecret,
-                    'webhook_secret' => $plainWebhookSecret,
-                    'show_once' => true,
-                    'warning' => 'These credentials will only be shown once. Copy them now!'
-                ]
-            ], 201);
-
-        } catch (\Exception $e) {
-            Log::error('Client system creation failed', [
-                'error' => $e->getMessage(),
-                'generated_client_id' => $clientId,
-            ]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to create client system'
-            ], 500);
-        }
+        return response()->json([
+            'success' => true,
+            'message' => 'Client system created successfully',
+            'client_system' => $this->present($client),
+            'sensitive_credentials' => [
+                'client_secret' => $secret,
+                'show_once' => true,
+                'warning' => 'These credentials will only be shown once. Copy them now!',
+            ],
+        ], 201);
     }
 
     /**
      * Mark credentials as viewed (security measure)
      */
-    public function markCredentialsViewed(Request $request, $id)
+    public function markCredentialsViewed(int $id): JsonResponse
     {
-        if ($denied = $this->denyUnlessAdmin()) {
-            return $denied;
-        }
+        $client = $this->find($id);
+        $client->update([
+            'credentials_shown' => true,
+            'credentials_viewed' => true,
+            'credentials_viewed_at' => now(),
+            'credentials_viewed_by' => Auth::id(),
+        ]);
 
-        $userId = session('user_id');
+        $client->audit('security_event', 'credentials_viewed', 'Client system credentials marked as viewed');
 
-        try {
-            $updated = ClientSystem::query()
-                ->where('id', $id)
-                ->update([
-                    'credentials_shown' => true,
-                    'credentials_viewed_at' => now(),
-                    'credentials_viewed_by' => $userId,
-                    'updated_at' => now()
-                ]);
-
-            if (!$updated) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Client system not found'
-                ], 404);
-            }
-
-            AuditLog::query()->insert([
-                'user_id' => $userId,
-                'client_system_id' => $id,
-                'event_type' => 'security_event',
-                'action' => 'credentials_viewed',
-                'description' => 'Client system credentials marked as viewed',
-                'details' => json_encode([
-                    'viewed_at' => now(),
-                    'security_note' => 'Credentials will no longer be accessible'
-                ]),
-                'success' => true,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Credentials marked as viewed'
-            ]);
-
-        } catch (\Exception $e) {
-            Log::error('Failed to mark credentials as viewed', ['error' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to mark credentials as viewed'
-            ], 500);
-        }
+        return response()->json([
+            'success' => true,
+            'message' => 'Credentials marked as viewed',
+        ]);
     }
 
     /**
      * Regenerate client credentials (emergency use only)
      */
-    public function regenerateCredentials(Request $request, $id)
+    public function regenerateCredentials(Request $request, int $id): JsonResponse
     {
-        if ($denied = $this->denyUnlessAdmin()) {
-            return $denied;
-        }
-
-        $userId = session('user_id');
-
-        $request->validate([
+        $data = $request->validate([
             'confirm_regeneration' => 'required|boolean|accepted',
             'reason' => 'required|string|max:500',
         ]);
 
-        try {
-            $clientSystem = ClientSystem::query()->find($id);
+        $client = $this->find($id);
+        $secret = $client->renewSecret();
 
-            if (!$clientSystem) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Client system not found'
-                ], 404);
+        $client->audit('critical_security_event', 'credentials_regenerated', "Client system credentials regenerated: {$client->name}", [
+            'reason' => $data['reason'],
+            'all_tokens_invalidated' => true,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Credentials regenerated successfully',
+            'warning' => 'All existing SSO tokens have been invalidated',
+            'client_system' => $this->present($client),
+            'sensitive_credentials' => [
+                'client_secret' => $secret,
+                'show_once' => true,
+                'warning' => 'These new credentials will only be shown once. Copy them now!',
+            ],
+        ]);
+    }
+
+    public function update(Request $request, int $id): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['sometimes', 'required', 'string', 'max:255', $this->nameNotTaken($id)],
+            'description' => ['sometimes', 'nullable', 'string', 'max:500'],
+            'callback_url' => ['sometimes', 'required', 'url', new CallbackUrlPolicy()],
+            'status' => ['sometimes', 'required', 'in:active,inactive'],
+        ]);
+
+        if (isset($data['status'])) {
+            $data['is_active'] = $data['status'] === 'active';
+        }
+
+        $client = $this->find($id);
+        $client->fill($data);
+        $changes = $client->getDirty();
+        $client->save();
+
+        $client->audit('client_system_updated', 'update_client_system', "Updated client system: {$client->name}", $changes);
+
+        return response()->json($this->present($client));
+    }
+
+    public function destroy(int $id): Response
+    {
+        $client = $this->find($id);
+
+        DB::transaction(function () use ($client) {
+            // Before deleting: the entry refers to the client, and keeps its
+            // name in the details when the reference is cleared.
+            $client->audit('client_system_deleted', 'delete_client_system', "Deleted client system: {$client->name} ({$client->client_id})", [
+                'callback_url' => $client->callback_url,
+                'was_active' => $client->is_active,
+            ]);
+
+            $client->delete();
+        });
+
+        return response()->noContent();
+    }
+
+    private function find(int $id): ClientSystem
+    {
+        return ClientSystem::find($id) ?? abort(404, 'Client system not found');
+    }
+
+    private function nameNotTaken(?int $exceptId = null): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($exceptId) {
+            if (is_string($value) && ClientSystem::nameIsTaken($value, $exceptId)) {
+                $fail('A client system with this name already exists.');
             }
-
-            $newClientSecret = bin2hex(random_bytes(32));
-            $newWebhookSecret = bin2hex(random_bytes(32));
-
-            // Assign via the model so the mutators hash the secrets at rest;
-            // the plaintext is returned to the admin once below.
-            $clientSystem->client_secret = $newClientSecret;
-            $clientSystem->webhook_secret = $newWebhookSecret;
-            $clientSystem->credentials_shown = false; // Reset to allow one-time viewing
-            $clientSystem->credentials_regenerated_at = now();
-            $clientSystem->credentials_regenerated_by = $userId;
-            $clientSystem->save();
-
-            SsoToken::query()
-                ->where('client_system_id', $id)
-                ->update(['is_active' => false]);
-
-            AuditLog::query()->insert([
-                'user_id' => $userId,
-                'client_system_id' => $id,
-                'event_type' => 'critical_security_event',
-                'action' => 'credentials_regenerated',
-                'description' => "Client system credentials regenerated: {$clientSystem->name}",
-                'details' => json_encode([
-                    'reason' => $request->reason,
-                    'regenerated_at' => now(),
-                    'all_tokens_invalidated' => true,
-                    'old_client_id' => $clientSystem->client_id
-                ]),
-                'success' => true,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Credentials regenerated successfully',
-                'warning' => 'All existing SSO tokens have been invalidated',
-                'client_system' => [
-                    'id' => $clientSystem->id,
-                    'name' => $clientSystem->name,
-                    'client_id' => $clientSystem->client_id,
-                ],
-                'sensitive_credentials' => [
-                    'client_secret' => $newClientSecret,
-                    'webhook_secret' => $newWebhookSecret,
-                    'show_once' => true,
-                    'warning' => 'These new credentials will only be shown once. Copy them now!'
-                ]
-            ]);
-
-        } catch (\Exception $e) {
-            Log::error('Failed to regenerate credentials', ['error' => $e->getMessage()]);
-
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to regenerate credentials'
-            ], 500);
-        }
+        };
     }
 
-    public function update(Request $request, $id)
+    private function present(ClientSystem $client): array
     {
-        if ($denied = $this->denyUnlessAdmin()) {
-            return $denied;
-        }
-
-        $userId = session('user_id');
-
-        $request->validate([
-            'name' => 'sometimes|string|max:255',
-            'domain' => 'sometimes|url',
-            'callback_url' => 'sometimes|url',
-            'status' => 'sometimes|in:active,inactive',
-        ]);
-
-        $updateData = $request->only(['name', 'domain', 'callback_url', 'status']);
-
-        $updateData['updated_at'] = now();
-
-        $updated = ClientSystem::query()
-            ->where('id', $id)
-            ->update($updateData);
-
-        if (!$updated) {
-            return response()->json(['error' => 'Client system not found'], 404);
-        }
-
-        AuditLog::query()->insert([
-            'user_id' => $userId,
-            'action' => 'update_client',
-            'details' => json_encode(['client_system_id' => $id, 'updated_fields' => array_keys($updateData)]),
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
-        $clientSystem = ClientSystem::query()->find($id);
-
-        return response()->json($clientSystem);
-    }
-
-    public function destroy($id)
-    {
-        if ($denied = $this->denyUnlessAdmin()) {
-            return $denied;
-        }
-
-        $deleted = ClientSystem::query()
-            ->where('id', $id)
-            ->delete();
-
-        if (!$deleted) {
-            return response()->json(['error' => 'Client system not found'], 404);
-        }
-
-        return response()->json(null, 204);
+        return [
+            'id' => $client->id,
+            'name' => $client->name,
+            'description' => $client->description,
+            'callback_url' => $client->callback_url,
+            'client_id' => $client->client_id,
+            'status' => $client->is_active ? 'active' : 'inactive',
+            'created_at' => $client->created_at,
+        ];
     }
 }

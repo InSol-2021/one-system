@@ -19,13 +19,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | JWT Time To Live (seconds)
+    | Client Session Lifetime (seconds)
     |--------------------------------------------------------------------------
     |
-    | Lifetime of issued SSO tokens, in seconds. Defaults to 28800 (8 hours).
+    | Suggested length of the client application's own session. Returned as
+    | "expires_at" when a client validates a token. Defaults to 8 hours.
     |
     */
 
     'ttl' => (int) env('JWT_TTL', 28800),
+
+    /*
+    |--------------------------------------------------------------------------
+    | SSO Token Redemption Window (seconds)
+    |--------------------------------------------------------------------------
+    |
+    | How long an unused SSO token can be redeemed. A token travels in the
+    | redirect URL and is redeemed once, right after the redirect, so this only
+    | has to cover a slow connection. Defaults to 5 minutes.
+    |
+    */
+
+    'redeem_ttl' => (int) env('SSO_TOKEN_TTL', 300),
 
 ];

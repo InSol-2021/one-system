@@ -40,7 +40,7 @@ class CheckUserCommand extends Command
             // Check for failed login attempts (if audit logs exist)
             $recentFailedLogins = DB::table('cas_audit.audit_logs')
                 ->where('user_id', $user->id)
-                ->where('action', 'login_failed')
+                ->where('action', 'user_login_failed')
                 ->where('created_at', '>=', now()->subDays(7))
                 ->count();
 

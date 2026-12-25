@@ -18,7 +18,10 @@ sign in, sharing one session:
 | `GET` | `/dashboard` | Protected page — requires a session. |
 | `GET` | `/auth/login` | Start CAS SSO — redirects to `{CAS}/sso/login?client_id=rust-sample`. |
 | `GET` | `/cas/callback` | CAS redirects back here with `?token=`; validated once, then a session is created. |
-| `POST` | `/auth/logout` | Clears the local session (best-effort CAS notify). |
+| `POST` | `/auth/logout` | Clears the local session. |
+
+The session at One System stays, so the next login with CAS needs no password. To end that
+session too, open `{CAS_PUBLIC_URL}/auth/logout` in the browser and confirm.
 
 ## Local demo accounts
 
@@ -45,6 +48,9 @@ field in the body (and/or `Accept: application/json`).
   responds with `200 {"success": true}` for valid credentials or
   `401 {"success": false}` for invalid — and **never** creates a session.
 
+After 10 wrong passwords for one account, or 100 from one address, `POST /login`
+answers `429` until 15 minutes after the first of them (`src/guess_limit.rs`).
+
 ```bash
 # Valid -> 200 {"success":true}
 curl -i -X POST http://localhost:9111/login \
@@ -64,8 +70,9 @@ Copy `.env.example` to `.env` and adjust. Variables:
 | Variable | Default | Notes |
 | --- | --- | --- |
 | `CAS_BASE_URL` / `CAS_SERVER_URL` | `http://localhost:8000` | CAS origin for server-to-server validation. |
+| `CAS_PUBLIC_URL` | empty | CAS server origin, as the browser reaches it. Empty: the same as `CAS_BASE_URL`. |
 | `CAS_CLIENT_ID` | `rust-sample` | Registered client id. |
-| `CAS_CLIENT_SECRET` | `demo-secret-rust` | Server-side only. |
+| `CAS_CLIENT_SECRET` | none, **required** | Server-side only. |
 | `CAS_CALLBACK_URL` | `http://localhost:9111/cas/callback` | Must match the registered callback. |
 | `PORT` | `9111` | Listen port. |
 | `APP_DB_PATH` | `./data/app.db` | SQLite file (parent dir auto-created). |
@@ -100,6 +107,6 @@ The image creates a writable `/app/data` dir for the SQLite file.
 ## Tests
 
 ```bash
-# crate unit tests (login URL building, config validation)
-cargo test -p rust-cas-client
+# the tests of the crate, from the one-system/ root
+cargo test --manifest-path packages/rust-cas-client/Cargo.toml
 ```

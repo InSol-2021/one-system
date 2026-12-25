@@ -1,6 +1,6 @@
 # Minimal image for the One System CAS Node.js sample.
 # Small base; production-only deps.
-FROM node:20-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 

@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExpiresByAge;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class AuditLog extends Model
 {
-    use HasFactory;
+    use ExpiresByAge, HasFactory;
 
     /**
      * The table associated with the model.
@@ -47,17 +50,27 @@ class AuditLog extends Model
             if (blank($log->description)) {
                 $log->description = ucfirst(str_replace('_', ' ', $log->action));
             }
+            // The sender chooses this text and could fill the log with it.
+            if ($log->user_agent !== null) {
+                $log->user_agent = mb_substr($log->user_agent, 0, 500);
+            }
         });
     }
 
     /**
      * Write an audit entry without ever letting a logging failure break the
-     * calling request. Returns null when the write fails.
+     * calling request. Returns null when the write fails. The address and
+     * browser of the current request are added unless given.
      */
     public static function record(array $attributes): ?self
     {
         try {
-            return static::create($attributes);
+            // Inside the transaction of a caller this sets a savepoint. Without
+            // it, PostgreSQL would undo everything the caller did as well.
+            return DB::transaction(fn () => static::create($attributes + [
+                'ip_address' => request()->ip(),
+                'user_agent' => request()->userAgent(),
+            ]));
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('Audit log write failed', [
                 'action' => $attributes['action'] ?? $attributes['event_type'] ?? null,
@@ -65,6 +78,17 @@ class AuditLog extends Model
             ]);
 
             return null;
+        }
+    }
+
+    /**
+     * The same for what strangers can repeat as often as they like: one entry in
+     * ten minutes for each key, so that nobody can fill the log.
+     */
+    public static function recordOnce(string $key, array $attributes): void
+    {
+        if (Cache::add('audited:' . sha1($key), true, 600)) {
+            self::record($attributes);
         }
     }
 
@@ -114,5 +138,10 @@ class AuditLog extends Model
     public function scopeRecent($query, $days = 7)
     {
         return $query->where('created_at', '>=', now()->subDays($days));
+    }
+
+    protected static function retentionDays(): ?int
+    {
+        return config('retention.audit_logs');
     }
 }

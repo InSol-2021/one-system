@@ -22,3 +22,9 @@ serde_json = "1"
 url = "2"
 # Surface a typed error to callers.
 thiserror = "1"
+
+[dev-dependencies]
+# A small HTTP and HTTPS server for the tests.
+tokio = { version = "1", features = ["macros", "rt"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rcgen = "0.14"

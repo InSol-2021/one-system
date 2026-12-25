@@ -15,7 +15,7 @@
 # ...where ../.. is the monorepo root used as the build context (unchanged so
 # docker-compose.yml's "context: .." keeps working).
 # ---------------------------------------------------------------------------
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 # Install deps (resolved from the npm registry) + build the SPA.
@@ -27,7 +27,7 @@ RUN npm run build
 # ---------------------------------------------------------------------------
 # Runtime image: only what's needed to run Express + serve ./dist.
 # ---------------------------------------------------------------------------
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
@@ -44,7 +44,7 @@ RUN apk add --no-cache --virtual .build-deps python3 make g++ \
  && npm install --omit=dev \
       express@^4.19.2 \
       express-session@^1.18.1 \
-      better-sqlite3@^11.8.1 \
+      better-sqlite3@^12.6.2 \
       dotenv@^16.4.5 \
  && npm pkg set type=module \
  && npm cache clean --force \
@@ -52,6 +52,7 @@ RUN apk add --no-cache --virtual .build-deps python3 make g++ \
 
 # Copy server + built SPA from the build stage.
 COPY examples/react/server.js ./server.js
+COPY examples/react/guess-limit.js ./guess-limit.js
 COPY --from=build /app/dist ./dist
 
 # The local SQLite user store lives here and MUST be writable at runtime.

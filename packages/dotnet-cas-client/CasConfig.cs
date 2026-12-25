@@ -23,18 +23,33 @@ public class CasConfig
     /// <summary>Registered client secret</summary>
     public string ClientSecret { get; set; } = "";
 
-    /// <summary>OAuth callback URL</summary>
+    /// <summary>Your callback address, for your own use: One System takes the one you registered.</summary>
     public string CallbackUrl { get; set; } = "";
 
-    /// <summary>HMAC signature secret</summary>
-    public string SignatureSecret { get; set; } = "default-signature-secret";
+    /// <summary>HMAC signature secret. There is no default.</summary>
+    public string SignatureSecret { get; set; } = "";
 
-    /// <summary>Enable HMAC request signing</summary>
+    /// <summary>Enable HMAC request signing. One System ignores the signature.</summary>
+    /// <remarks>Without a <see cref="SignatureSecret"/>, requests are sent unsigned.</remarks>
     public bool EnableSignatureValidation { get; set; } = false;
 
     /// <summary>Request timeout in seconds</summary>
     public int TimeoutSeconds { get; set; } = 30;
 
-    /// <summary>Verify SSL certificates</summary>
+    /// <summary>Has no effect: TLS certificates are always verified, also when this is false.</summary>
+    /// <remarks>
+    /// Kept so that existing code compiles. For a CAS server with a private certificate
+    /// authority, add that authority to the trust store of the machine.
+    /// </remarks>
     public bool VerifySsl { get; set; } = true;
+
+    /// <summary>
+    /// How long, in seconds, to remember the user of a validated token, so that the middleware
+    /// accepts the same <c>Authorization: Bearer</c> token again. The default is 0: off.
+    /// </summary>
+    /// <remarks>
+    /// While an entry lives, anyone holding a copy of that token can sign in with it,
+    /// including a copy taken from your callback URL.
+    /// </remarks>
+    public int TokenCacheTtlSeconds { get; set; } = 0;
 }

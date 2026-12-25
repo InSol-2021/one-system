@@ -110,8 +110,8 @@ export default function App() {
           )}
 
           {casAuthed ? (
-            // CAS logout clears the SDK session (sessionStorage), pings
-            // {CAS_BASE}/api/logout, then reloads to the app root.
+            // logout() ends the session of this app and opens the app root. The
+            // session at One System stays open, see the README.
             <button
               className="btn btn-secondary"
               onClick={() => logout(window.location.origin + '/')}
@@ -174,7 +174,8 @@ function useLocalSession() {
 
 /**
  * Reads the CAS user via the lighter useCasUser() hook (user data + role
- * helpers) to show both hooks in action.
+ * helpers) to show both hooks in action. One System does not send roles, so
+ * nobody is an admin unless server.js adds `roles` to the user.
  */
 function CasUserCard() {
   const { user, hasRole } = useCasUser();

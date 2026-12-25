@@ -17,17 +17,19 @@
   <script>
     // CAS redirected the browser here as {callback_url}?token=<jwt>.
     //
-    // (b) handleCallback() extracts the token from the URL and POSTs { token } to our
+    // (b) handleCallback() takes the token out of the address bar and POSTs { token } to our
     //     backendValidateUrl (/api/auth/validate). The backend does the SERVER-TO-SERVER
     //     validation with client_secret, then creates the app session. We never see the secret.
     async function run() {
       const cfg = await fetch('/api/config').then((r) => r.json());
       const cas = new CasClient(cfg);
 
-      const user = await cas.handleCallback();
+      // After a reload the address has no token any more. Then our own session decides.
+      const user = (await cas.handleCallback()) || (await fetch('/api/me')).ok;
       if (user) {
-        // (c) Authenticated — return to wherever login() was started from.
-        window.location.href = cas.consumeReturnUrl() || '/';
+        // (c) Authenticated — return to wherever login() was started from. With replace() the
+        //     Back button skips this page.
+        window.location.replace(cas.consumeReturnUrl() || '/');
       } else {
         document.getElementById('status').innerHTML =
           '<span class="err">Login failed.</span> <a href="/">Try again</a>';

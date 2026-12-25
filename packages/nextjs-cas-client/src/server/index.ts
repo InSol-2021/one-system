@@ -4,7 +4,7 @@
  *
  * Exposes the {@link CasClient} (token validation / generation / logout) and
  * the cookie-based session helpers.  These modules require the
- * `clientSecret` / cookie signing secret and must never run in the browser.
+ * `clientSecret` / cookie encryption secret and must never run in the browser.
  */
 
 export { CasClient } from './cas-client.js';

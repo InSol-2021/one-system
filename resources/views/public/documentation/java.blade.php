@@ -44,7 +44,7 @@
         framework. It ships a programmatic <code class="os-code-inline">CasClient</code>, a configuration builder
         (<code class="os-code-inline">CasConfig</code>), and a drop-in servlet filter
         (<code class="os-code-inline">CasAuthFilter</code>) for protecting routes. It depends on OkHttp, Gson,
-        JJWT, and SLF4J, targets Java 17, and is built against the
+        and SLF4J, targets Java 17, and is built against the
         <code class="os-code-inline">javax.servlet</code> API (servlet-api 4.0.1) — so it works with Spring Boot 2.7.x,
         Jakarta EE 8 / Java EE servlet containers, and plain Java.
     </p>
@@ -76,7 +76,7 @@
             <strong>Spring Boot 2.7.x</strong> — Spring Boot 3 moved to
             <code class="os-code-inline">jakarta.servlet</code> and is not binary-compatible with
             <code class="os-code-inline">CasAuthFilter</code>. Transitive dependencies are OkHttp 4.12, Gson 2.10,
-            JJWT 0.12, and SLF4J 2.0.
+            and SLF4J 2.0.
         </div>
     </div>
 </section>
@@ -115,10 +115,12 @@ public class CasConfiguration {
     <div class="os-alert mb-2">
         <i class="fas fa-info-circle mt-0.5 text-[var(--color-accent)]"></i>
         <div>
-            <code class="os-code-inline">CasConfig</code> is a fluent builder. Optional setters include
-            <code class="os-code-inline">timeoutSeconds(int)</code>, <code class="os-code-inline">verifySsl(boolean)</code>,
-            <code class="os-code-inline">enableSignatureValidation(boolean)</code>, and
-            <code class="os-code-inline">signatureSecret(String)</code> for HMAC-SHA256 request signing.
+            Use the address of the CAS server that answers directly, usually the one with
+            <code class="os-code-inline">https://</code>. The client does not follow redirects, because they would hand
+            token and client secret to another server. <code class="os-code-inline">timeoutSeconds(int)</code> sets the
+            time limit; the default is 30 seconds. <code class="os-code-inline">verifySsl(boolean)</code> has no effect:
+            certificates are always verified. <code class="os-code-inline">enableSignatureValidation(boolean)</code> and
+            <code class="os-code-inline">signatureSecret(String)</code> add a request signature, which One System ignores.
         </div>
     </div>
 </section>
@@ -130,7 +132,8 @@ public class CasConfiguration {
         <code class="os-code-inline">FilterRegistrationBean</code> and map the URL patterns you want to protect.
         It looks for an authenticated user in the session or a <code class="os-code-inline">Bearer</code> token in the
         <code class="os-code-inline">Authorization</code> header, and otherwise redirects to your login URL (or returns
-        <code class="os-code-inline">401</code> for JSON requests). Pass required roles to gate by role.
+        <code class="os-code-inline">401</code> for JSON requests). With a role as the last argument, it also answers
+        <code class="os-code-inline">403</code> to users who do not have that role.
     </p>
 
     <div class="os-codeblock">
@@ -144,27 +147,37 @@ import org.springframework.context.annotation.Bean;
 public FilterRegistrationBean&lt;CasAuthFilter&gt; casAuthFilter(CasClient casClient) {
     FilterRegistrationBean&lt;CasAuthFilter&gt; reg = new FilterRegistrationBean&lt;&gt;();
     reg.setFilter(new CasAuthFilter(casClient));
+    reg.setName("casAuthFilter");
     reg.addUrlPatterns("/dashboard/*", "/profile/*");
     reg.setOrder(1);
     return reg;
 }
 
+// Only for users with the role "admin". The callback in step 4 adds the role.
 @Bean
 public FilterRegistrationBean&lt;CasAuthFilter&gt; casAdminFilter(CasClient casClient) {
     FilterRegistrationBean&lt;CasAuthFilter&gt; reg = new FilterRegistrationBean&lt;&gt;();
     // (casClient, loginUrl, requiredRoles...)
     reg.setFilter(new CasAuthFilter(casClient, "/auth/login", "admin"));
+    reg.setName("casAdminFilter");
     reg.addUrlPatterns("/admin/*");
     reg.setOrder(2);
     return reg;
 }</code></pre>
     </div>
 
+    <div class="os-alert os-alert-warning mt-4">
+        <i class="fas fa-triangle-exclamation mt-0.5"></i>
+        <div>
+            Give each filter its own name with <code class="os-code-inline">setName</code>. Spring Boot registers only the
+            first of several filters with the same name, and the pages of the others are then open to everybody.
+        </div>
+    </div>
+
     <div class="os-alert mt-4">
         <i class="fas fa-info-circle mt-0.5 text-[var(--color-accent)]"></i>
         <div>
-            The filter stores the validated user under the <code class="os-code-inline">cas_user</code> session
-            attribute and also exposes it as a request attribute, so downstream controllers can read it with
+            The filter puts the user on the request, so your controllers can read it with
             <code class="os-code-inline">request.getAttribute("cas_user")</code>.
         </div>
     </div>
@@ -182,14 +195,22 @@ public FilterRegistrationBean&lt;CasAuthFilter&gt; casAdminFilter(CasClient casC
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>CasController.java</span><span>Spring MVC</span></div>
         <pre><code>import com.cassystem.client.CasClient;
+import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpSession;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Controller
 public class CasController {
+
+    // The One System ids of your administrators. Read them from your own database.
+    private static final Set&lt;Long&gt; ADMINISTRATORS = Set.of(7L, 12L);
 
     private final CasClient casClient;
 
@@ -205,24 +226,30 @@ public class CasController {
 
     // Registered callback_url — token arrives as a query param
     @GetMapping("/cas/callback")
-    public String callback(@RequestParam("token") String token, HttpSession session) {
+    public String callback(@RequestParam("token") String token, HttpServletRequest request) {
         // Server-to-server validation (single use)
         Map&lt;String, Object&gt; user = casClient.validateToken(token);
 
         if (user == null) {
-            return "redirect:/auth/login?error=invalid_token";
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Sign-in failed");
+        }
+        if (ADMINISTRATORS.contains(user.get("id"))) {
+            user.put("roles", List.of("admin"));
         }
 
-        // Create the app's own session
+        // Create the app's own session. An id from before the login must not work after it.
+        HttpSession session = request.getSession();
+        request.changeSessionId();
         session.setAttribute("cas_user", user);
         return "redirect:/dashboard";
     }
 
     @PostMapping("/auth/logout")
-    public String logout(@RequestParam(value = "token", required = false) String token,
-                         HttpSession session) {
-        casClient.logout(token);
-        session.invalidate();
+    public String logout(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) {
+            session.invalidate();
+        }
         return "redirect:/";
     }
 }</code></pre>
@@ -237,6 +264,36 @@ public class CasController {
             <code class="os-code-inline">user</code> map. Tokens are single-use — validate once, then rely on your session.
         </div>
     </div>
+
+    <ul class="text-sm text-[var(--color-ink-2)] leading-relaxed space-y-2 list-disc pl-5 mt-6">
+        <li>
+            <strong>Roles.</strong> One System does not send roles. Role checks refuse everybody unless your application adds
+            a role to the user itself, as the callback above does. A user who signs in with a
+            <code class="os-code-inline">Bearer</code> token gets no role, so a filter that asks for one answers
+            <code class="os-code-inline">403</code>.
+        </li>
+        <li>
+            <strong>Linked accounts.</strong> People can connect their One System account with an account they already have in
+            your application. One System then sends the name of that account in both
+            <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, together with
+            <code class="os-code-inline">is_linked: true</code>. So <code class="os-code-inline">email</code> is not always an
+            address. Look for an existing account of your own by name only if
+            <code class="os-code-inline">is_linked</code> is <code class="os-code-inline">true</code>; otherwise recognise people
+            by <code class="os-code-inline">id</code>, which never changes.
+        </li>
+        <li>
+            <strong>The requested page.</strong> One System always returns to the callback address that you registered. The
+            filter adds the path that somebody asked for to your login address, as
+            <code class="os-code-inline">return_url</code>. To go back there, keep it in the session when
+            <code class="os-code-inline">/auth/login</code> is called, and use it at the end of the callback. Accept only a path
+            that starts with <code class="os-code-inline">/</code> and a letter or digit, because anybody can write another
+            address there.
+        </li>
+        <li>
+            <strong>Signing out</strong> of your application does not end the session at One System. To end that too, send the
+            browser to <code class="os-code-inline">{CAS URL}/auth/logout</code>, where the person confirms it.
+        </li>
+    </ul>
 </section>
 
 <section id="manual" class="mb-12">
@@ -244,8 +301,10 @@ public class CasController {
     <p class="text-[var(--color-muted)] mb-4">
         Beyond the filter, <code class="os-code-inline">CasClient</code> exposes helpers for token validation,
         service-to-service token issuance, and role checks. The user map contains
-        <code class="os-code-inline">id</code>, <code class="os-code-inline">username</code>,
-        <code class="os-code-inline">email</code>, and a <code class="os-code-inline">roles</code> list.
+        <code class="os-code-inline">id</code> (a <code class="os-code-inline">Long</code>),
+        <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, and for a linked account
+        <code class="os-code-inline">is_linked</code>. The role checks look for a list of strings that your application has
+        stored under <code class="os-code-inline">roles</code>.
     </p>
 
     <div class="os-codeblock">
@@ -256,31 +315,28 @@ String loginUrl = casClient.getLoginUrl();
 // Validate a single-use token -> user map, or null
 Map&lt;String, Object&gt; user = casClient.validateToken(token);
 if (user != null) {
+    Long id         = (Long) user.get("id");
     String username = (String) user.get("username");
-    String email    = (String) user.get("email");
 }
 
-// Read a previously validated user from the in-memory cache
+// Optional cache for repeated Bearer calls: null unless tokenCacheTtlSeconds is set
 Map&lt;String, Object&gt; cached = casClient.getUserFromToken(token);
 
-// Service-to-service token issuance (IP-whitelisted, uses client credentials)
+// Service-to-service token issuance (uses client credentials)
 Map&lt;String, Object&gt; tokenData = casClient.generateSSOToken("john_doe");
 // -> { redirect_url, token }
 
-// Role checks
-boolean isAdmin   = casClient.userHasRole(user, "admin");
-boolean isStaff   = casClient.userHasAnyRole(user, "admin", "manager");
-boolean isTrusted = casClient.userHasAllRoles(user, "user", "verified");
-
-// Logout (clears the cache entry and notifies the CAS server)
-casClient.logout(token);</code></pre>
+// Check the roles that your application has added to the user
+boolean isAdmin = casClient.userHasRole(user, "admin");
+boolean isStaff = casClient.userHasAnyRole(user, "admin", "manager");
+boolean isBoth  = casClient.userHasAllRoles(user, "admin", "manager");</code></pre>
     </div>
 </section>
 
 <section id="reference" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">6. API reference</h2>
 
-    <div class="os-card overflow-hidden">
+    <div class="os-card overflow-x-auto">
         <table class="w-full text-sm">
             <thead>
                 <tr class="border-b border-[var(--color-line)] bg-[var(--color-surface-2)] text-left">
@@ -290,28 +346,28 @@ casClient.logout(token);</code></pre>
             </thead>
             <tbody class="text-[var(--color-ink-2)]">
                 <tr class="border-b border-[var(--color-line)]">
-                    <td class="px-4 py-2.5"><code class="os-code-inline">getLoginUrl([returnUrl])</code></td>
-                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Build the CAS SSO login URL for the configured client.</td>
+                    <td class="px-4 py-2.5"><code class="os-code-inline">getLoginUrl()</code></td>
+                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Build the CAS SSO login URL for the configured client. <code class="os-code-inline">getLoginUrl(returnUrl)</code> gives the same: the argument is not sent.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">validateToken(token)</code></td>
-                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Validate a token server to server; returns the user map or <code class="os-code-inline">null</code>.</td>
+                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Validate a token server to server; returns the user map with at least <code class="os-code-inline">id</code> and <code class="os-code-inline">username</code>, or <code class="os-code-inline">null</code>.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">getUserFromToken(token)</code></td>
-                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Return the cached user for a token, if still valid.</td>
+                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Return the user of a token from the optional cache; <code class="os-code-inline">null</code> unless <code class="os-code-inline">tokenCacheTtlSeconds</code> is set.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">generateSSOToken(username)</code></td>
-                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Issue an SSO token for a user via client credentials (IP-whitelisted).</td>
+                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Issue an SSO token for a user via client credentials.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">logout(token)</code></td>
-                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Invalidate the cached token and notify the CAS server.</td>
+                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Remove the token from the optional cache unless it is <code class="os-code-inline">null</code>, and call <code class="os-code-inline">POST /api/logout</code>. The call comes from your server, so it does not end the session in the browser.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">userHasRole(user, role)</code></td>
-                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Check a single role.</td>
+                    <td class="px-4 py-2.5 text-[var(--color-muted)]">Check a single role. The roles come from your application.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">userHasAnyRole(user, roles...)</code></td>
@@ -351,6 +407,7 @@ public ResponseEntity&lt;Map&lt;String, Object&gt;&gt; validate(@RequestBody Map
         : ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("valid", false));
 }</code></pre>
     </div>
+    @include('public.documentation.partials.credential-check-note')
 </section>
 
 <section class="border-t border-[var(--color-line)] pt-10">

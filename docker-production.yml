@@ -1,148 +1,66 @@
-version: '3.8'
+# Production: nginx, PHP, the queue worker and the scheduler in one container.
+# The database runs elsewhere, see DB_* in .env. Guide: DEPLOYMENT.md
+#
+#   docker compose -f docker-production.yml up -d --build
+#
+# with HTTPS (needs DOMAIN in .env, and free ports 80 and 443):
+#
+#   docker compose -f docker-production.yml --profile https up -d --build
+
+# Not the project name of docker-compose.yml: its "down --remove-orphans" would
+# remove this container.
+name: one-system-production
 
 services:
   one-system:
+    build: .
+    image: one-system-cas:latest
+    container_name: one-system-cas
+    env_file: .env
     environment:
-      - APP_ENV=production
-      - APP_DEBUG=false
-      - LOG_LEVEL=warning
-    restart: always
-    deploy:
-      replicas: 1
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 1G
-        reservations:
-          cpus: '0.5'
-          memory: 512M
-      restart_policy:
-        condition: on-failure
-        delay: 5s
-        max_attempts: 3
-
-  postgres:
-    environment:
-      - POSTGRES_DB=cas_system
-      - POSTGRES_USER=cas_user
-      - POSTGRES_PASSWORD=${DB_PASSWORD}
-    volumes:
-      - postgres_prod_data:/var/lib/postgresql/data
-      - ./docker/postgres/backup:/backup
-    restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: 2G
-        reservations:
-          cpus: '0.5'
-          memory: 1G
-
-  redis:
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
-    volumes:
-      - redis_prod_data:/data
-    restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-
-  nginx-lb:
-    profiles: []
-    restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 256M
-        reservations:
-          cpus: '0.25'
-          memory: 128M
-
-  queue-worker:
-    restart: always
-    deploy:
-      replicas: 3
-      resources:
-        limits:
-          cpus: '0.5'
-          memory: 512M
-        reservations:
-          cpus: '0.25'
-          memory: 256M
-
-  scheduler:
-    profiles: []
-    restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '0.25'
-          memory: 256M
-        reservations:
-          cpus: '0.1'
-          memory: 128M
-
-  fluentd:
-    image: fluent/fluentd:v1.16-1
-    container_name: one-system-fluentd
-    restart: always
-    volumes:
-      - ./docker/fluentd/conf:/fluentd/etc
-      - ./storage/logs:/var/log/laravel
+      APP_ENV: production
+      APP_DEBUG: "false"
+    # Only this computer can reach the port. Visitors come through a proxy that
+    # adds HTTPS: the service below, or your own.
     ports:
-      - "24224:24224"
-      - "24224:24224/udp"
-    networks:
-      - cas-network
-    profiles:
-      - logging
-
-  prometheus:
-    image: prom/prometheus:latest
-    container_name: one-systems-prometheus
-    restart: always
+      - "${HTTP_BIND:-127.0.0.1:8000}:80"
     volumes:
-      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
-      - prometheus_data:/prometheus
-    ports:
-      - "9090:9090"
-    networks:
-      - cas-network
-    profiles:
-      - monitoring
+      # Log files, and sessions and cache if they are not in the database.
+      - storage:/var/www/html/storage
+      # For DB_SSL_ROOT_CERT, see DEPLOYMENT.md.
+      - ./docker/certs:/certs:ro
+    networks: [one-system-network]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    # To open port 80, prepare storage and start PHP as another user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, NET_BIND_SERVICE, SETGID, SETUID]
+    mem_limit: 1g
+    pids_limit: 200
+    logging: &logging
+      options: { max-size: 10m, max-file: "5" }
 
-  grafana:
-    image: grafana/grafana:latest
-    container_name: one-system-grafana
-    restart: always
-    environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
-    volumes:
-      - grafana_data:/var/lib/grafana
-      - ./docker/grafana/dashboards:/etc/grafana/provisioning/dashboards
-      - ./docker/grafana/datasources:/etc/grafana/provisioning/datasources
-    ports:
-      - "3000:3000"
-    depends_on:
-      - prometheus
-    networks:
-      - cas-network
-    profiles:
-      - monitoring
+  https:
+    image: caddy:2-alpine
+    profiles: [https]
+    command: caddy reverse-proxy --from "${DOMAIN:-localhost}" --to one-system:80
+    # IPv4 only: Docker would pass on all IPv6 visitors under one address of its
+    # own, and they would share one sign-in limit.
+    ports: ["0.0.0.0:80:80", "0.0.0.0:443:443"]
+    volumes: ["certificates:/data"]
+    networks: [one-system-network]
+    depends_on: [one-system]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    logging: *logging
+
+networks:
+  one-system-network:
+    name: one-system-network
 
 volumes:
-  postgres_prod_data:
-    driver: local
-  redis_prod_data:
-    driver: local
-  prometheus_data:
-    driver: local
-  grafana_data:
-    driver: local
+  storage:
+  certificates:

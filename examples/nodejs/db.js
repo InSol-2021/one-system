@@ -103,15 +103,18 @@ function initDb(dbFile) {
     return selectByUsername.get(String(username)) || null;
   }
 
+  // For unknown names, so that their check takes as long as any other. Otherwise
+  // the reply time tells who has an account.
+  const nobodysHash = hashPassword(crypto.randomBytes(16).toString('hex'));
+
   /**
    * Validate a username/password pair against the store.
    * @returns {{id:number, username:string}|null} The user (without hash) or null.
    */
   function verifyCredentials(username, password) {
     const row = findByUsername(username);
-    if (!row) return null; // no such user
-    if (!verifyPassword(password, row.password_hash)) return null;
-    return { id: row.id, username: row.username };
+    const matches = verifyPassword(password, row ? row.password_hash : nobodysHash);
+    return row && matches ? { id: row.id, username: row.username } : null;
   }
 
   return { db, findByUsername, verifyCredentials };

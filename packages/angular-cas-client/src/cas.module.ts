@@ -53,8 +53,9 @@ export class CasModule {
    * Configure the CAS module at the application root level.
    *
    * @param config - CAS server configuration.
-   * @param interceptUrls - Optional array of URL prefixes. When provided only
-   *   requests matching these prefixes receive the `Authorization` header.
+   * @param interceptUrls - Optional list of URLs that receive the
+   *   `Authorization` header, see {@link CAS_INTERCEPT_URLS}. By default only
+   *   the page's own origin does.
    * @returns A `ModuleWithProviders` suitable for the root `imports` array.
    */
   static forRoot(

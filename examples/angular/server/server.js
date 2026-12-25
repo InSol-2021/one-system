@@ -14,8 +14,8 @@
  *                                the { token, client_id } from the browser, ADD
  *                                the client_secret, and call the CAS server
  *                                SERVER-TO-SERVER at {CAS_BASE}/api/validate-token.
- *                                We return the CAS envelope { valid, user, ... }
- *                                straight through; the SDK reads `user` from it.
+ *                                We check the reply and return the CAS envelope
+ *                                { valid, user, ... }; the SDK reads `user` from it.
  *
  *   3. Static host             → serves the built Angular app (dist/) and SPA
  *                                fallback so deep links like /profile work.
@@ -52,6 +52,7 @@ require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
 // Local user store (SQLite). Seeds two demo users on first run.
 const { authenticate, DB_PATH } = require('./db');
+const { tooManyWrong, countWrong } = require('./guess-limit');
 
 const {
   CAS_BASE_URL = 'http://localhost:8080',
@@ -102,6 +103,8 @@ app.post('/api/auth/validate', async (req, res) => {
     const casRes = await fetch(`${CAS_BASE_URL}/api/validate-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      redirect: 'error', // the secret goes to CAS_BASE_URL only
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         token,
         client_id: CAS_CLIENT_ID,
@@ -111,11 +114,11 @@ app.post('/api/auth/validate', async (req, res) => {
 
     const data = await casRes.json().catch(() => ({}));
 
-    if (!casRes.ok) {
+    if (casRes.status !== 200 || data.valid !== true || !data.user?.id || !data.user.username) {
       // CAS returns 401 { error } on failure. Mirror that to the SDK; its
       // validateTokenViaBackend() treats a non-2xx as a failed validation.
       return res
-        .status(casRes.status)
+        .status(casRes.ok ? 401 : casRes.status)
         .json({ valid: false, error: data.error || 'Token validation failed' });
     }
 
@@ -124,7 +127,10 @@ app.post('/api/auth/validate', async (req, res) => {
     // return it unchanged.
     return res.json(data);
   } catch (err) {
-    console.error('[validate] CAS server unreachable:', err.message);
+    console.error(
+      '[validate] CAS server unreachable:',
+      err.cause?.code || err.cause?.message || err.name,
+    );
     return res
       .status(502)
       .json({ valid: false, error: 'CAS server unreachable' });
@@ -137,6 +143,7 @@ app.post('/api/auth/validate', async (req, res) => {
 //                            ⇒ { success } JSON, NO browser session.
 //   • Browser login        → otherwise ⇒ { success, user } for the SPA to
 //                            establish the app's own session.
+// After too many wrong passwords, both get a 429 for a while, see guess-limit.js.
 app.post('/login', (req, res) => {
   const body = req.body || {};
   const username = body.username;
@@ -151,7 +158,10 @@ app.post('/login', (req, res) => {
   // of the `user` object it needs to build a session.)
   const isCasValidation = 'client_validation' in body;
 
-  const user = authenticate(username, password);
+  const blocked = tooManyWrong(username, req.ip);
+  const user = blocked ? null : authenticate(username, password);
+  if (!user && !blocked) countWrong(username, req.ip);
+  const refused = blocked ? 429 : 401;
 
   // (a) CAS link-validation contract: { success:true } (200) or
   //     { success:false } (401). No session is created here.
@@ -159,16 +169,17 @@ app.post('/login', (req, res) => {
     if (user) {
       return res.status(200).json({ success: true });
     }
-    return res.status(401).json({ success: false });
+    return res.status(refused).json({ success: false });
   }
 
   // (b) Browser login from the SPA's form. On success return the user so the
   //     SPA can store the app's own session (sessionStorage). The SPA treats a
   //     non-2xx as a failed login and re-renders the form with an error.
   if (!user) {
-    return res
-      .status(401)
-      .json({ success: false, error: 'Invalid username or password.' });
+    const error = blocked
+      ? 'Too many wrong passwords. Please try again in 15 minutes.'
+      : 'Invalid username or password.';
+    return res.status(refused).json({ success: false, error });
   }
 
   // Shape the user like a CasUser so the SPA's existing session/streams work

@@ -1,11 +1,14 @@
+import { watch } from 'vue';
+// Apps without vue-router compile this file too.
+// @ts-ignore
 import type { NavigationGuardWithThis, RouteLocationNormalized } from 'vue-router';
 import type { CasGuardOptions, CasAuthContext } from '../types';
-import { CAS_AUTH_KEY } from '../types';
 
 /**
  * Augment Vue Router's `RouteMeta` interface so that TypeScript recognises
  * `meta.requiresAuth` and `meta.roles` on route definitions.
  */
+// @ts-ignore
 declare module 'vue-router' {
   interface RouteMeta {
     /**
@@ -27,7 +30,12 @@ declare module 'vue-router' {
  *
  * The guard inspects `meta.requiresAuth` (and optionally `meta.roles`) on
  * each route record. If the user is not authenticated, they are redirected
- * to the CAS login page (unless `redirectToLogin` is `false`).
+ * to the CAS login page (unless `redirectToLogin` is `false`). The page they
+ * asked for is remembered, and your callback page gets it from
+ * `consumeReturnUrl()`.
+ *
+ * The callback page itself must be public. A server that renders the app lets
+ * everybody pass, because only the browser knows who is signed in.
  *
  * @param casContext - The CAS auth context (client + reactive state).
  *   You can obtain this by calling `inject(CAS_AUTH_KEY)` in your router
@@ -70,6 +78,7 @@ declare module 'vue-router' {
  *   {
  *     path: '/admin',
  *     component: Admin,
+ *     // Your backend adds the roles, because the CAS server sends none.
  *     meta: { requiresAuth: true, roles: ['admin'] },
  *   },
  * ];
@@ -81,48 +90,45 @@ export function createCasAuthGuard(
 ): NavigationGuardWithThis<undefined> {
   const { redirectToLogin = true } = options;
 
-  return (_to: RouteLocationNormalized) => {
+  return (to: RouteLocationNormalized) => {
     // Walk the matched route records — any record may declare `requiresAuth`.
-    const requiresAuth = _to.matched.some(
-      (record) => record.meta?.requiresAuth,
+    const requiresAuth = to.matched.some(
+      (record: { meta?: { requiresAuth?: boolean } }) => record.meta?.requiresAuth,
     );
 
-    if (!requiresAuth) {
-      return true; // Route is public — allow.
+    if (!requiresAuth || typeof window === 'undefined') {
+      return true;
     }
 
     const { client, state } = casContext;
+    const isOpenedByCas = client.isOpenedByCas((to.redirectedFrom ?? to).fullPath);
 
-    // -- Check authentication --------------------------------------------
-    if (!state.isAuthenticated) {
-      if (redirectToLogin) {
-        // Redirect to CAS login; after login the user comes back to the
-        // originally requested path.
-        const loginUrl =
-          options.loginUrl ?? client.getLoginUrl(window.location.href);
-        window.location.href = loginUrl;
+    const isAllowed = (): boolean => {
+      // -- Check authentication ------------------------------------------
+      if (!state.isAuthenticated) {
+        if (redirectToLogin && !isOpenedByCas) {
+          client.rememberReturnUrl(to.fullPath);
+          window.location.href = options.loginUrl ?? client.getLoginUrl();
+        }
         return false;
       }
-      return false;
-    }
 
-    // -- Check roles ------------------------------------------------------
-    // Merge guard-level roles with per-route roles.
-    const requiredRoles: string[] = [
-      ...(options.roles ?? []),
-      ...(_to.meta?.roles ?? []),
-    ];
-
-    if (requiredRoles.length > 0) {
+      // -- Check roles ----------------------------------------------------
+      // Merge guard-level roles with per-route roles.
+      const requiredRoles: string[] = [
+        ...(options.roles ?? []),
+        ...(to.meta?.roles ?? []),
+      ];
       const userRoles = state.user?.roles ?? [];
-      const hasAll = requiredRoles.every((role) => userRoles.includes(role));
 
-      if (!hasAll) {
-        // Authenticated but missing required roles — reject.
-        return false;
-      }
-    }
+      return requiredRoles.every((role) => userRoles.includes(role));
+    };
 
-    return true;
+    if (!state.isLoading) return isAllowed();
+
+    // The backend is still validating a token.
+    return new Promise<boolean>((resolve) => {
+      watch(() => state.isLoading, () => resolve(isAllowed()), { once: true, flush: 'sync' });
+    });
   };
 }

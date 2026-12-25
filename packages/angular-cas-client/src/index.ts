@@ -5,12 +5,12 @@
  */
 
 // ── Models & Tokens ─────────────────────────────────────────────────────────
-export {
+export type {
   CasConfig,
   CasUser,
   CasValidateResponse,
-  CAS_CONFIG,
 } from './models/cas-config.model';
+export { CAS_CONFIG } from './models/cas-config.model';
 
 // ── Services ────────────────────────────────────────────────────────────────
 export { CasClientService } from './services/cas-client.service';

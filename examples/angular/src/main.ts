@@ -89,8 +89,9 @@ loadConfig()
         // Provide the SDK config that CasClientService / CasAuthService inject.
         { provide: CAS_CONFIG, useValue: casConfig },
 
-        // Auto-attach `Authorization: Bearer <token>` to outgoing HttpClient
-        // requests (the SDK reads the JWT from sessionStorage).
+        // Auto-attach `Authorization: Bearer <token>` to HttpClient requests to
+        // our own origin. The SDK keeps the JWT in memory, so there is none
+        // after a page reload.
         {
           provide: HTTP_INTERCEPTORS,
           useClass: CasTokenInterceptor,

@@ -1,5 +1,5 @@
 // ---------------------------------------------------------------------------
-// One System CAS — minimal ASP.NET Core sample (.NET 8 minimal API)
+// One System CAS — minimal ASP.NET Core sample (minimal API)
 //
 // Proves the CasSystem.Client package end-to-end:
 //   (a) trigger CAS login            -> GET /auth/login
@@ -7,13 +7,12 @@
 //   (c) show the authenticated user  -> GET /dashboard   (protected)
 //   (d) logout                       -> POST /auth/logout
 //
-// The package is referenced LOCALLY via a ProjectReference in CasDemo.csproj.
+// The package comes from NuGet, see CasDemo.csproj.
 // Public API used (all from the package):
 //   CasConfig                  - configuration object
 //   AddCasClient(config)       - DI registration extension
 //   CasClient.GetLoginUrl()    - builds {PublicUrl||ServerUrl}/sso/login?client_id=...
 //   CasClient.ValidateTokenAsync(token) - server-to-server token validation
-//   CasClient.LogoutAsync(token)        - optional CAS-server logout
 //   CasAuthMiddleware          - protects configured paths using the session
 // ---------------------------------------------------------------------------
 
@@ -37,7 +36,8 @@ var casConfig = new CasConfig
     // deployments). Falls back to ServerUrl when CAS_PUBLIC_URL is unset.
     PublicUrl    = Env("CAS_PUBLIC_URL", ""),
     ClientId     = Env("CAS_CLIENT_ID", "dotnet-demo"),
-    ClientSecret = Env("CAS_CLIENT_SECRET", "dotnet-demo-secret"),
+    // No fallback: a secret that is printed in a public sample is not a secret.
+    ClientSecret = RequiredEnv("CAS_CLIENT_SECRET"),
     // The callback URL is the one REGISTERED with the CAS server for this client.
     // The CAS server redirects the browser here with ?token=<JWT> appended.
     CallbackUrl  = Env("CAS_CALLBACK_URL", "http://localhost:9106/cas/callback"),
@@ -53,6 +53,7 @@ builder.Services.AddCasClient(casConfig);
 // schema and seeds the demo users on startup.
 var dbPath = Env("APP_DB_PATH", Path.Combine(AppContext.BaseDirectory, "data", "app.db"));
 builder.Services.AddSingleton(new UserStore(dbPath));
+builder.Services.AddSingleton<GuessLimit>();
 
 // We use ASP.NET Core sessions to hold the app's OWN session after the
 // single-use CAS token has been validated. The CasAuthMiddleware reads the
@@ -64,6 +65,12 @@ builder.Services.AddSession(options =>
 {
     options.Cookie.Name = ".CasDemo.Session";
     options.Cookie.HttpOnly = true;
+    // Lax: sent when CAS redirects back here, but not with POSTs from other sites.
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    // Only send the cookie over HTTPS when that is how browsers reach this app.
+    options.Cookie.SecurePolicy = casConfig.CallbackUrl.StartsWith("https://", StringComparison.Ordinal)
+        ? CookieSecurePolicy.Always
+        : CookieSecurePolicy.None;
     options.IdleTimeout = TimeSpan.FromHours(1);
 });
 
@@ -73,6 +80,18 @@ var app = builder.Build();
 // if the table is empty. Runs once at startup, before any request is served.
 app.Services.GetRequiredService<UserStore>().InitializeAndSeed();
 
+// A login must give the browser a new session id. Otherwise someone who planted a
+// session cookie in the browser before the login shares the session after it.
+// ASP.NET Core cannot change the id of an existing session, so the two login routes
+// drop the request's cookies before UseSession() reads them. UseSession() then
+// starts a new session and sends its cookie. Keep this in front of UseSession().
+app.Use((ctx, next) =>
+{
+    var isLogin = ctx.Request.Path.StartsWithSegments("/cas/callback")
+        || (ctx.Request.Path.StartsWithSegments("/login") && HttpMethods.IsPost(ctx.Request.Method));
+    if (isLogin) ctx.Request.Headers.Remove("Cookie");
+    return next(ctx);
+});
 app.UseSession();
 
 // Protect /dashboard with the package middleware. Unauthenticated browser
@@ -143,16 +162,25 @@ app.MapGet("/login", (HttpContext ctx) =>
 //      client_validation:true} to confirm the account exists locally. Respond
 //      with JSON only — 200 {"success":true} for valid, 401 {"success":false}
 //      for invalid — and NEVER create a browser session for this call.
+//
+// After too many wrong passwords, both get a 429 for a while, see GuessLimit.cs.
 // ---------------------------------------------------------------------------
-app.MapPost("/login", async (HttpContext ctx, UserStore users) =>
+app.MapPost("/login", async (HttpContext ctx, UserStore users, GuessLimit guesses) =>
 {
     var (username, password, isValidation) = await ReadLoginInputAsync(ctx);
-    var ok = users.ValidateCredentials(username, password);
+
+    // Behind a proxy, set the environment variable ASPNETCORE_FORWARDEDHEADERS_ENABLED=true.
+    // Otherwise all visitors count as one address.
+    var address = ctx.Connection.RemoteIpAddress?.ToString() ?? "";
+    var allowed = guesses.TryCount(username, address);
+    var ok = allowed && users.ValidateCredentials(username, password);
+    if (ok) guesses.TakeBack(username, address);
+    var refused = allowed ? 401 : 429;
 
     // --- CAS link-validation contract: JSON only, no session ---
     if (isValidation)
     {
-        ctx.Response.StatusCode = ok ? 200 : 401;
+        ctx.Response.StatusCode = ok ? 200 : refused;
         ctx.Response.ContentType = "application/json";
         await ctx.Response.WriteAsync(ok ? "{\"success\":true}" : "{\"success\":false}");
         return;
@@ -161,8 +189,10 @@ app.MapPost("/login", async (HttpContext ctx, UserStore users) =>
     // --- Browser form login ---
     if (!ok)
     {
-        await new HtmlResult(WrapHtml(LoginForm("Invalid username or password.")), 401)
-            .ExecuteAsync(ctx);
+        var error = allowed
+            ? "Invalid username or password."
+            : "Too many wrong passwords. Please try again in 15 minutes.";
+        await new HtmlResult(WrapHtml(LoginForm(error)), refused).ExecuteAsync(ctx);
         return;
     }
 
@@ -239,14 +269,11 @@ app.MapGet("/dashboard", (HttpContext ctx) =>
 });
 
 // ---------------------------------------------------------------------------
-// (d) Logout — clear the app's OWN session and optionally tell the CAS server.
+// (d) Logout — clear the app's OWN session. The one at the CAS server stays:
+// only the browser can end it, at {CAS_PUBLIC_URL}/auth/logout.
 // ---------------------------------------------------------------------------
-app.MapPost("/auth/logout", async (HttpContext ctx, CasClient cas) =>
+app.MapPost("/auth/logout", (HttpContext ctx) =>
 {
-    // Best-effort CAS-server logout (optional per protocol).
-    try { await cas.LogoutAsync(); } catch { /* non-fatal */ }
-
-    ctx.Session.Remove("cas_user");
     ctx.Session.Clear();
     return Results.Redirect("/");
 });
@@ -258,6 +285,11 @@ app.Run();
 // ---------------------------------------------------------------------------
 static string Env(string key, string fallback)
     => Environment.GetEnvironmentVariable(key) is { Length: > 0 } v ? v : fallback;
+
+static string RequiredEnv(string key)
+    => Env(key, "") is { Length: > 0 } v
+        ? v
+        : throw new InvalidOperationException($"{key} is not set. The app does not start without it, see .env.example.");
 
 static Dictionary<string, object>? GetSessionUser(HttpContext ctx)
 {

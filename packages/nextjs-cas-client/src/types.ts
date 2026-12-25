@@ -27,8 +27,9 @@ export interface CasConfig {
   clientId: string;
 
   /**
-   * URL the CAS server redirects to after login.
-   * Defaults to `{origin}/api/cas/callback` when omitted.
+   * The callback URL as registered on the CAS server, which redirects there
+   * after login whatever this says. The handlers take the public host name and
+   * `https` of the app from it.
    */
   callbackUrl?: string;
 }
@@ -60,25 +61,24 @@ export interface CasServerConfig extends CasConfig {
  *
  * @example
  * ```ts
- * const user: CasUser = {
- *   id: '550e8400-e29b-41d4-a716-446655440000',
- *   username: 'jdoe',
- *   email: 'jdoe@example.com',
- *   roles: ['admin', 'editor'],
- * };
+ * const user = await cas.validateToken(token);
+ * // { id: 7, username: 'jdoe', email: 'jdoe@example.com' }
  * ```
  */
 export interface CasUser {
-  /** Unique identifier of the user. */
+  /** Identifies the user and never changes. The CAS server sends a number: compare `String(user.id)`. */
   id: string;
 
-  /** Login username. */
+  /** Login username. For a linked account, the name of that account in your app. */
   username: string;
 
-  /** E-mail address. */
+  /** E-mail address. For a linked account the same as `username`, so not always an address. */
   email: string;
 
-  /** Optional list of role names assigned to the user. */
+  /** `true` if the user has linked the CAS account to an account of your app. */
+  is_linked?: boolean;
+
+  /** Role names. The CAS server sends none: your app can add them before it calls `setCasSession()`. */
   roles?: string[];
 }
 
@@ -94,11 +94,17 @@ export interface CasSessionData {
   /** The authenticated user. */
   user: CasUser;
 
-  /** Raw JWT token issued by the CAS server. */
-  token: string;
+  /**
+   * Always `null`: the SSO token is single use and is not stored.
+   * @deprecated Versions up to 1.0.1 returned the raw JWT here.
+   */
+  token: string | null;
 
   /** Unix-ms timestamp when the session was created. */
   createdAt: number;
+
+  /** Unix-ms timestamp after which the server no longer accepts the session. */
+  expiresAt?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +118,7 @@ export interface CasSessionData {
  * ```ts
  * const mwConfig: CasMiddlewareConfig = {
  *   protectedPaths: ['/dashboard', '/admin'],
- *   publicPaths: ['/', '/about', '/api/health'],
+ *   publicPaths: ['/dashboard/help'],
  *   loginPath: '/login',
  * };
  * ```
@@ -120,8 +126,12 @@ export interface CasSessionData {
 export interface CasMiddlewareConfig {
   /**
    * Path prefixes that require authentication.
-   * A request whose `pathname` starts with any of these strings will be
-   * checked for a valid CAS session cookie.
+   * A request for one of these paths, or for anything below it, will be
+   * checked for a valid CAS session cookie. That includes static files, and
+   * other spellings of the path (upper case, percent-encoding).
+   *
+   * An entry is a plain path without `basePath`. Patterns such as `/admin/*`
+   * are refused with an error.
    */
   protectedPaths: string[];
 
@@ -136,6 +146,8 @@ export interface CasMiddlewareConfig {
   /**
    * Paths that are explicitly public even if they match a protected prefix.
    * Useful for health-check endpoints nested under a protected prefix.
+   * When both lists match, the longer entry decides: `'/'` here does not open
+   * a protected `'/dashboard'`. These entries match only as they are written.
    */
   publicPaths?: string[];
 }
@@ -160,10 +172,13 @@ export interface CasAuthContext {
   /** Error from the last session fetch, if any. */
   error: Error | null;
 
-  /** Redirect the browser to the CAS login page. */
+  /**
+   * Redirect the browser to the CAS login page. After the login, the callback
+   * handler opens `returnUrl`, if that is another page of this app.
+   */
   login: (returnUrl?: string) => void;
 
-  /** Clear the session and redirect to CAS logout. */
+  /** End the session of this app and open its start page. The user stays signed in at the CAS server. */
   logout: () => Promise<void>;
 
   /** Re-fetch the session from the server. */
@@ -192,6 +207,13 @@ export interface CasHandlerConfig {
    * @default '/'
    */
   afterLogoutUrl?: string;
+
+  /**
+   * How long a login lasts, in seconds. The server checks it, so a copied
+   * cookie stops working after this time as well.
+   * @default 28800 (8 hours)
+   */
+  maxAge?: number;
 }
 
 // ---------------------------------------------------------------------------

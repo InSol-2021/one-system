@@ -1,4 +1,4 @@
-import { computed, inject, ref, type ComputedRef, type Ref } from 'vue';
+import { computed, inject, type ComputedRef } from 'vue';
 import type { CasUser, CasAuthContext } from '../types';
 import { CAS_AUTH_KEY } from '../types';
 
@@ -15,29 +15,46 @@ export interface UseCasAuthReturn {
   /** `true` while an async auth operation is in-flight. */
   isLoading: ComputedRef<boolean>;
 
-  /** The last error message, or `null`. */
+  /**
+   * The last error message, or `null`. A user who was signed in before a failed
+   * validation stays signed in.
+   */
   error: ComputedRef<string | null>;
 
   /**
    * Redirect to the CAS SSO login page.
    *
-   * @param returnUrl - Optional post-login redirect URL.
+   * @param returnUrl - Address of your app to open after the sign-in, as for
+   *   `router.push()`. Defaults to the current page. Your callback page gets it
+   *   from `consumeReturnUrl()`.
    */
   login: (returnUrl?: string) => void;
 
   /**
-   * Log out the current user.
+   * Sign out of this app: forget the user, tell the CAS server, then leave the
+   * page.
    *
-   * @param redirectUrl - Optional redirect URL after logout.
+   * @param redirectUrl - Address of your app to open. If omitted, or if the
+   *   address is on another site, the start page of your site opens.
    */
   logout: (redirectUrl?: string) => Promise<void>;
 
   /**
-   * Handle the CAS callback — extract, validate, and persist the token.
+   * Handle the CAS callback — take the token out of the URL, validate it, and
+   * keep the user.
    *
-   * @returns The authenticated user.
+   * @returns The authenticated user. Without a token, as after a reload of the
+   *   callback page, the user who is already signed in.
    */
   handleCallback: () => Promise<CasUser>;
+
+  /**
+   * Read the address that `login()` or the router guard remembered, and delete
+   * it. Call it on your callback page after the sign-in.
+   *
+   * @returns An address for `router.replace()`, or `null` if there is none.
+   */
+  consumeReturnUrl: () => string | null;
 }
 
 /**
@@ -87,53 +104,43 @@ export function useCasAuth(): UseCasAuthReturn {
 
   // -- Actions -----------------------------------------------------------
 
-  /**
-   * Redirect to the CAS login page.
-   */
+  /** Take over from the client who is signed in. */
+  const refreshUser = (): void => {
+    state.user = client.getUser();
+    state.isAuthenticated = client.isAuthenticated();
+  };
+
   const login = (returnUrl?: string): void => {
     client.login(returnUrl);
   };
 
-  /**
-   * Log the user out and clear session.
-   */
-  const logout = async (redirectUrl?: string): Promise<void> => {
-    state.isLoading = true;
-    try {
-      await client.logout(redirectUrl);
-      state.user = null;
-      state.isAuthenticated = false;
-      state.error = null;
-    } catch (err: unknown) {
-      state.error = err instanceof Error ? err.message : 'Logout failed.';
-    } finally {
-      state.isLoading = false;
-    }
+  const logout = (redirectUrl?: string): Promise<void> => {
+    const isDone = client.logout(redirectUrl);
+    refreshUser();
+    state.error = null;
+    return isDone;
   };
 
-  /**
-   * Process the CAS callback.
-   */
   const handleCallback = async (): Promise<CasUser> => {
+    const signOuts = client.countSignOuts();
     state.isLoading = true;
     state.error = null;
 
     try {
-      const user = await client.handleCallback();
-      state.user = user;
-      state.isAuthenticated = true;
-      return user;
+      return await client.handleCallback();
     } catch (err: unknown) {
-      const message =
-        err instanceof Error ? err.message : 'Authentication failed.';
-      state.error = message;
-      state.isAuthenticated = false;
-      state.user = null;
+      const isSignedOut = client.countSignOuts() !== signOuts;
+      if (!isSignedOut) {
+        state.error = err instanceof Error ? err.message : 'Authentication failed.';
+      }
       throw err;
     } finally {
+      refreshUser();
       state.isLoading = false;
     }
   };
+
+  const consumeReturnUrl = (): string | null => client.consumeReturnUrl();
 
   return {
     user,
@@ -143,5 +150,6 @@ export function useCasAuth(): UseCasAuthReturn {
     login,
     logout,
     handleCallback,
+    consumeReturnUrl,
   };
 }

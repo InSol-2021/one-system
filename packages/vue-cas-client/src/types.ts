@@ -31,8 +31,12 @@ export interface CasConfig {
   clientId: string;
 
   /**
-   * URL the CAS server redirects to after successful login.
-   * Defaults to `window.location.origin + '/auth/callback'` when omitted.
+   * The callback URL that is registered for your client. The CAS server always
+   * returns there, whatever you set here.
+   *
+   * Set it. The SDK then handles `?token=` only on that page, and leaves a
+   * `token` parameter of your own app on other pages alone. Without
+   * `callbackUrl` every page counts as the callback page.
    */
   callbackUrl?: string;
 
@@ -43,11 +47,33 @@ export interface CasConfig {
    *
    * Your backend should accept `POST { token }` and forward it to
    * `{serverUrl}/api/validate-token` along with `client_id` and
-   * `client_secret`.
+   * `client_secret`. It may reply with the user, with `{ user }`, or with the
+   * CAS server's own reply `{ valid: true, user }`.
    *
    * @example '/api/auth/validate'
    */
   backendValidateUrl?: string;
+
+  /**
+   * Keep the user in `sessionStorage`, so that a page reload stays signed in.
+   * With `false` the user is kept in memory only, and a reload signs the user
+   * out of your app.
+   *
+   * @default true
+   */
+  persistUser?: boolean;
+
+  /**
+   * Keep the SSO token in `sessionStorage` too.
+   *
+   * Turn this on only if your app still sends the SSO token as a `Bearer`
+   * credential after a page reload. Any script on your pages can read it there.
+   * By default the token is kept in memory for the current page, and a token
+   * that an older version of this SDK stored is deleted.
+   *
+   * @default false
+   */
+  persistToken?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -58,17 +84,24 @@ export interface CasConfig {
  * Authenticated CAS user object.
  */
 export interface CasUser {
-  /** Unique user identifier. */
+  /** Unique user identifier from the CAS server, which sends a number. It never changes. */
   id: string | number;
 
   /** Username (login handle). */
   username: string;
 
-  /** E-mail address. */
+  /** E-mail address, unless `is_linked` is `true`. */
   email: string;
 
   /**
-   * Roles assigned to the user.
+   * `true` when the person connected an account of your own app. `username` and
+   * `email` then both hold the name of that account.
+   */
+  is_linked?: boolean;
+
+  /**
+   * Roles of this user. The CAS server does not send any. Your backend can add
+   * them to its reply.
    *
    * @example ['admin', 'editor']
    */
@@ -92,7 +125,10 @@ export interface CasAuthState {
   /** `true` while an async auth operation is in-flight. */
   isLoading: boolean;
 
-  /** The last error message, or `null`. */
+  /**
+   * The last error message, or `null`. A user who was signed in before a failed
+   * validation stays signed in.
+   */
   error: string | null;
 }
 
@@ -106,7 +142,7 @@ export interface CasAuthState {
 export interface CasPluginOptions extends CasConfig {
   /**
    * When `true`, the plugin will automatically call `handleCallback()` on
-   * install if the current URL contains a `token` query parameter.
+   * install if the callback page was opened with a `token` query parameter.
    *
    * @default true
    */
@@ -159,7 +195,8 @@ export interface CasAuthContext {
 }
 
 /**
- * Symbol-based injection key for the CAS auth context.
+ * Symbol-based injection key for the CAS auth context. It is the same in every
+ * copy of this package, because Vite's development server loads two.
  *
  * @example
  * ```ts
@@ -167,4 +204,4 @@ export interface CasAuthContext {
  * const ctx = inject(CAS_AUTH_KEY);
  * ```
  */
-export const CAS_AUTH_KEY: InjectionKey<CasAuthContext> = Symbol('cas-auth');
+export const CAS_AUTH_KEY: InjectionKey<CasAuthContext> = Symbol.for('cas-auth');

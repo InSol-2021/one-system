@@ -3,75 +3,23 @@
  * @description Server-side session helpers for reading / writing CAS session
  * data to Next.js cookies.
  *
- * The session is stored as a base-64 encoded JSON blob (signed with HMAC)
- * inside an `HttpOnly`, `Secure`, `SameSite=Lax` cookie.  This gives us
- * tamper-proof cookies without requiring any external crypto library.
+ * The session is one `HttpOnly`, `SameSite=Lax` cookie. It is stateless: the
+ * server keeps no copy, so a session ends when it expires or when the browser
+ * drops the cookie.
  *
  * **Security model:**
- * - The cookie is `HttpOnly` — JavaScript in the browser cannot read it.
- * - A separate HMAC signature cookie prevents tampering.
+ * - The cookie is encrypted and authenticated with AES-256-GCM, so nobody
+ *   outside the server can read or change it.
+ * - It holds the user and two timestamps. The SSO token is never stored.
+ * - The expiry time is inside the encrypted value and is checked on the
+ *   server, whatever the browser does with the cookie.
  * - Token validation always happens server-side via {@link CasClient}.
  */
 
 import type { ReadonlyRequestCookies } from 'next/dist/server/web/spec-extension/adapters/request-cookies';
 import type { CasUser, CasSessionData } from '../types.js';
 import { NextRequest, NextResponse } from 'next/server.js';
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-/** Name of the cookie that stores the session payload. */
-const SESSION_COOKIE = 'cas_session';
-
-/** Name of the cookie that stores the HMAC signature of the payload. */
-const SIGNATURE_COOKIE = 'cas_session_sig';
-
-/** Secret used for HMAC signing — falls back to a build-time constant. */
-function getSigningSecret(): string {
-  const secret = process.env.CAS_COOKIE_SECRET ?? process.env.CAS_CLIENT_SECRET;
-  if (!secret) {
-    throw new Error(
-      '[CasAuth] Neither CAS_COOKIE_SECRET nor CAS_CLIENT_SECRET environment variable is set. ' +
-        'One of these is required for cookie signing.',
-    );
-  }
-  return secret;
-}
-
-// ---------------------------------------------------------------------------
-// Internal crypto helpers
-// ---------------------------------------------------------------------------
-
-/** @internal */
-async function signPayload(payload: string, secret: string): Promise<string> {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    'raw',
-    encoder.encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign'],
-  );
-  const sig = await crypto.subtle.sign('HMAC', key, encoder.encode(payload));
-  return btoa(String.fromCharCode(...new Uint8Array(sig)));
-}
-
-/** @internal */
-async function verifyPayload(
-  payload: string,
-  signature: string,
-  secret: string,
-): Promise<boolean> {
-  const expected = await signPayload(payload, secret);
-  // Constant-time-ish comparison (good enough for HMAC output).
-  if (expected.length !== signature.length) return false;
-  let mismatch = 0;
-  for (let i = 0; i < expected.length; i++) {
-    mismatch |= expected.charCodeAt(i) ^ signature.charCodeAt(i);
-  }
-  return mismatch === 0;
-}
+import { readSession, removeSession, writeSession } from './session-cookie.js';
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -92,7 +40,7 @@ async function verifyPayload(
  * import { getCasSession } from '@cas-system/nextjs-cas-client/server';
  *
  * export default async function DashboardPage() {
- *   const session = await getCasSession(cookies());
+ *   const session = await getCasSession(await cookies());
  *   if (!session) redirect('/login');
  *   return <h1>Hello {session.user.username}</h1>;
  * }
@@ -101,28 +49,7 @@ async function verifyPayload(
 export async function getCasSession(
   cookies: ReadonlyRequestCookies,
 ): Promise<CasSessionData | null> {
-  try {
-    const sessionCookie = cookies.get(SESSION_COOKIE);
-    const sigCookie = cookies.get(SIGNATURE_COOKIE);
-    if (!sessionCookie?.value || !sigCookie?.value) return null;
-
-    const secret = getSigningSecret();
-    const valid = await verifyPayload(
-      sessionCookie.value,
-      sigCookie.value,
-      secret,
-    );
-    if (!valid) {
-      console.warn('[CasAuth] Cookie signature mismatch — session rejected.');
-      return null;
-    }
-
-    const decoded = atob(sessionCookie.value);
-    const data = JSON.parse(decoded) as CasSessionData;
-    return data;
-  } catch {
-    return null;
-  }
+  return readSession(cookies);
 }
 
 /**
@@ -131,36 +58,24 @@ export async function getCasSession(
  * @param cookies - The Next.js `cookies()` store (must be writable — only
  *                  available inside Route Handlers and Server Actions).
  * @param user    - The authenticated user.
- * @param token   - The raw JWT token.
+ * @param _token  - Ignored. The SSO token is single use and is not stored.
+ * @param options - `maxAge`: how long the session lasts, in seconds (default 8 hours).
  *
  * @example
  * ```ts
  * import { cookies } from 'next/headers';
  * import { setCasSession } from '@cas-system/nextjs-cas-client/server';
  *
- * await setCasSession(cookies(), user, token);
+ * await setCasSession(await cookies(), user);
  * ```
  */
 export async function setCasSession(
   cookies: ReadonlyRequestCookies,
   user: CasUser,
-  token: string,
+  _token?: string | null,
+  options: { maxAge?: number } = {},
 ): Promise<void> {
-  const data: CasSessionData = { user, token, createdAt: Date.now() };
-  const payload = btoa(JSON.stringify(data));
-  const secret = getSigningSecret();
-  const sig = await signPayload(payload, secret);
-
-  const cookieOptions = {
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax' as const,
-    path: '/',
-    maxAge: 60 * 60 * 24 * 7, // 7 days
-  };
-
-  (cookies as any).set(SESSION_COOKIE, payload, cookieOptions);
-  (cookies as any).set(SIGNATURE_COOKIE, sig, cookieOptions);
+  await writeSession(cookies, user, { maxAge: options.maxAge });
 }
 
 /**
@@ -173,89 +88,61 @@ export async function setCasSession(
  * import { cookies } from 'next/headers';
  * import { clearCasSession } from '@cas-system/nextjs-cas-client/server';
  *
- * clearCasSession(cookies());
+ * clearCasSession(await cookies());
  * ```
  */
 export function clearCasSession(cookies: ReadonlyRequestCookies): void {
-  (cookies as any).delete(SESSION_COOKIE);
-  (cookies as any).delete(SIGNATURE_COOKIE);
+  removeSession(cookies);
 }
 
 // ---------------------------------------------------------------------------
 // HOF: withCasAuth
 // ---------------------------------------------------------------------------
 
-/** Typed Next.js App Router route handler signature. */
-type RouteHandler = (
-  req: NextRequest,
-  ctx?: { params?: Record<string, string> },
-) => Promise<NextResponse | Response> | NextResponse | Response;
-
-/** A route handler that receives the authenticated user as a 3rd argument. */
-type AuthenticatedHandler = (
-  req: NextRequest,
-  ctx: { params?: Record<string, string> },
-  user: CasUser,
-) => Promise<NextResponse | Response> | NextResponse | Response;
+/**
+ * The handler that `withCasAuth` returns. When the app gives the context a
+ * type, it is not optional: Next.js 15 refuses one that can be `undefined`.
+ */
+type RouteHandler<Context> = unknown extends Context
+  ? (req: NextRequest, ctx?: any) => Promise<Response>
+  : (req: NextRequest, ctx: Context) => Promise<Response>;
 
 /**
  * Higher-order function that wraps a Next.js App Router route handler,
  * automatically extracting and verifying the CAS session and injecting the
  * `CasUser` into the handler.
  *
- * If no valid session exists, responds with `401 Unauthorized`.
+ * If no valid session exists, responds with `401 Unauthorized`. Errors thrown
+ * by the handler itself are passed on.
  *
- * @param handler - The protected route handler.
+ * @param handler - The protected route handler. It receives the request, the
+ *   route context as Next.js gives it, and the user. In the context, `params`
+ *   is a Promise since Next.js 15.
  * @returns A standard Next.js route handler.
  *
  * @example
  * ```ts
- * // app/api/admin/route.ts
+ * // app/api/orders/[id]/route.ts
  * import { withCasAuth } from '@cas-system/nextjs-cas-client/server';
  *
  * export const GET = withCasAuth(async (req, ctx, user) => {
- *   return NextResponse.json({ message: `Hello ${user.username}` });
+ *   const { id } = await ctx.params;
+ *   return Response.json({ id, message: `Hello ${user.username}` });
  * });
  * ```
  */
-export function withCasAuth(handler: AuthenticatedHandler): RouteHandler {
-  return async (req: NextRequest, ctx?: { params?: Record<string, string> }) => {
+export function withCasAuth<Context = any>(
+  handler: (req: NextRequest, ctx: Context, user: CasUser) => Promise<Response> | Response,
+): RouteHandler<Context> {
+  const route = async (req: NextRequest, ctx = {} as Context) => {
     // In App Router route handlers, we can read cookies directly from the request.
-    const sessionCookie = req.cookies.get(SESSION_COOKIE);
-    const sigCookie = req.cookies.get(SIGNATURE_COOKIE);
-
-    if (!sessionCookie?.value || !sigCookie?.value) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 },
-      );
+    const session = await readSession(req.cookies);
+    if (!session) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-
-    try {
-      const secret = getSigningSecret();
-      const valid = await verifyPayload(
-        sessionCookie.value,
-        sigCookie.value,
-        secret,
-      );
-      if (!valid) {
-        return NextResponse.json(
-          { error: 'Unauthorized — invalid session' },
-          { status: 401 },
-        );
-      }
-
-      const decoded = atob(sessionCookie.value);
-      const data = JSON.parse(decoded) as CasSessionData;
-
-      return handler(req, ctx ?? {}, data.user);
-    } catch {
-      return NextResponse.json(
-        { error: 'Unauthorized — session parse error' },
-        { status: 401 },
-      );
-    }
+    return handler(req, ctx, session.user);
   };
+  return route as RouteHandler<Context>;
 }
 
 /**
@@ -270,18 +157,5 @@ export function withCasAuth(handler: AuthenticatedHandler): RouteHandler {
 export async function getCasSessionFromRequest(
   request: NextRequest,
 ): Promise<CasSessionData | null> {
-  try {
-    const sessionValue = request.cookies.get(SESSION_COOKIE)?.value;
-    const sigValue = request.cookies.get(SIGNATURE_COOKIE)?.value;
-    if (!sessionValue || !sigValue) return null;
-
-    const secret = getSigningSecret();
-    const valid = await verifyPayload(sessionValue, sigValue, secret);
-    if (!valid) return null;
-
-    const decoded = atob(sessionValue);
-    return JSON.parse(decoded) as CasSessionData;
-  } catch {
-    return null;
-  }
+  return readSession(request.cookies);
 }

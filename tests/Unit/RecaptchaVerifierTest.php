@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Services\RecaptchaVerifier;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class RecaptchaVerifierTest extends TestCase
@@ -51,17 +52,22 @@ class RecaptchaVerifierTest extends TestCase
         $this->assertTrue((new RecaptchaVerifier())->verify('token', 'login', '1.2.3.4'));
     }
 
-    public function test_low_score_wrong_action_and_invalid_key_fail(): void
+    /** @return array<string, array{array<string, mixed>}> */
+    public static function refusals(): array
+    {
+        return [
+            'low score' => [['success' => true, 'action' => 'login', 'score' => 0.1]],
+            'a token for another form' => [['success' => true, 'action' => 'register', 'score' => 0.9]],
+            'invalid key' => [['success' => false, 'error-codes' => ['invalid-input-secret']]],
+        ];
+    }
+
+    #[DataProvider('refusals')]
+    public function test_a_doubtful_answer_fails(array $answer): void
     {
         $this->configure();
+        Http::fake(['*' => Http::response($answer)]);
 
-        Http::fake(['*' => Http::response(['success' => true, 'action' => 'login', 'score' => 0.1])]);
-        $this->assertFalse((new RecaptchaVerifier())->verify('token', 'login'));
-
-        Http::fake(['*' => Http::response(['success' => true, 'action' => 'register', 'score' => 0.9])]);
-        $this->assertFalse((new RecaptchaVerifier())->verify('token', 'login'));
-
-        Http::fake(['*' => Http::response(['success' => false, 'error-codes' => ['invalid-input-secret']])]);
         $this->assertFalse((new RecaptchaVerifier())->verify('token', 'login'));
     }
 

@@ -12,7 +12,7 @@
 # ---------------------------------------------------------------------------
 
 # --- Build stage: install deps + build the SPA -----------------------------
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 # Build toolchain for native addons (better-sqlite3 compiles from source).
@@ -29,7 +29,7 @@ COPY examples/vue ./
 RUN npm run build
 
 # --- Runtime stage: small image that serves dist/ + the API ----------------
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app/examples/vue
 ENV NODE_ENV=production
 

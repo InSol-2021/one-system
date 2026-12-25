@@ -31,6 +31,19 @@
         <!-- Match the package's target (Java 17). Spring Boot 2.7.x runs on Java 17. -->
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+
+        <!--
+          Spring Boot 2.7.18 is the last free release of its line and brings old
+          libraries with known vulnerabilities. These newer versions work with it.
+          Look for updates from time to time.
+        -->
+        <tomcat.version>9.0.125</tomcat.version>
+        <spring-framework.version>5.3.39</spring-framework.version>
+        <jackson-bom.version>2.18.13</jackson-bom.version>
+        <snakeyaml.version>2.7</snakeyaml.version>
+        <logback.version>1.2.13</logback.version>
+        <log4j2.version>2.25.5</log4j2.version>
+        <okhttp.version>4.12.0</okhttp.version>
     </properties>
 
     <dependencies>

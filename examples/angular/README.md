@@ -17,7 +17,12 @@ the nav bar work identically afterwards.
    `client_secret` lives).
 3. **Show the authenticated user** — a guarded `/profile` page renders the
    validated `CasUser`.
-4. **Logout** — clears the app session and bounces through CAS logout.
+4. **Logout** — ends the session of this app. The session at One System stays
+   open: end it at `{CAS_PUBLIC_URL}/auth/logout`.
+
+One System does not send roles. After a CAS login the profile page shows none,
+unless `server/server.js` adds `roles` to the user. The local accounts get the
+role `local` from `POST /login`.
 
 ### Local accounts (new)
 
@@ -26,12 +31,16 @@ the nav bar work identically afterwards.
 - **`POST /login`** — the Express backend validates the credentials against a
   SQLite store (`server/db.js`, file at `./data/app.db`). On success the SPA
   establishes the app's OWN session (the same `sessionStorage` the SDK uses) and
-  redirects home. Logout for a local session clears it in place (no CAS bounce).
+  redirects home. Logout for a local session clears it in place.
 - **CAS link-validation contract** — the SAME `POST /login` answers the CAS
   server's server-to-server check: when the body contains `client_validation`
   (`{ username, password, client_validation: true }`) it returns
   `200 { "success": true }` for valid creds or `401 { "success": false }` for
   invalid, and creates NO browser session.
+- **Limit for wrong passwords** (`server/guess-limit.js`): after 10 for one account, or 100
+  from one address, `POST /login` answers `429` until 15 minutes after the first of them. If
+  this app runs behind a reverse proxy, set Express's `trust proxy` option. Otherwise all
+  visitors have the address of the proxy and share one count.
 
 Two demo users are **seeded on first startup** (hashed with a salted scrypt
 hash) if the `users` table is empty:
@@ -73,8 +82,9 @@ you control. This sample provides that backend in **`server/server.js`** (Expres
   `clientId`, `callbackUrl`). The secret is never sent.
 - `POST /api/auth/validate` — receives `{ token, client_id }` from the SDK, adds
   `client_secret`, and calls `{CAS_BASE}/api/validate-token` server-to-server.
-  It returns the CAS envelope `{ valid, user, expires_at }` straight back; the
-  SDK reads `user` from it. The token is single-use — validated exactly once.
+  It accepts only a reply with status 200, `valid: true` and a user with `id` and
+  `username`, and returns it to the SDK, which reads `user` from it. The token is
+  single-use — validated exactly once.
 - `POST /login` — local username/password validation against the SQLite store
   (`server/db.js`). Browser logins get `{ success, user }`; the CAS server's
   `client_validation` calls get just `{ success }` (and no session). `GET /login`
@@ -94,7 +104,7 @@ npm install
 ```
 
 `package.json` declares it with a real semver range:
-`"@cas-system/angular-cas-client": "^1.0.0"`. `npm install` downloads the
+`"@cas-system/angular-cas-client": "^1.0.2"`. `npm install` downloads the
 published tarball into `node_modules/@cas-system/angular-cas-client` — no
 symlink, no local path.
 
@@ -103,7 +113,7 @@ The published package's `main`/`types` still point at **raw TypeScript**
 **from source** exactly as before. That's why `tsconfig.app.json`'s
 `include` still lists the SDK's source glob
 (`node_modules/@cas-system/angular-cas-client/src/**/*.ts`) — removing it
-breaks the build with "File ... is missing from the TypeScript compilation."
+breaks the build with "File ... not found in TypeScript compilation."
 Everything else that existed only to work around the old `file:` symlink
 (the `preserveSymlinks` option in `angular.json`, the stale `comment` key in
 `package.json`) has been removed, since there's no symlink to preserve
@@ -113,7 +123,7 @@ anymore.
 
 ## Prerequisites
 
-- **Node.js ≥ 18.19.1** (Angular 18 minimum; the Docker image uses Node 20). Uses the built-in global `fetch` in the backend.
+- **Node.js 24.15 or newer** (Angular 22 also accepts 22.22.3 and newer 22.x versions). Uses the built-in global `fetch` in the backend.
 - A running **One System CAS server** reachable at `CAS_BASE_URL`.
 - A **client system registered** in the CAS server with:
   - **client_id** = `angular-sample` (or whatever you set in `.env`)
@@ -207,7 +217,8 @@ examples/angular/
 │           └── profile.component.ts  # guarded; shows the signed-in user
 ├── server/
 │   ├── server.js                     # Express: /api/config, /api/auth/validate, /login, static host
-│   └── db.js                         # SQLite local user store (seed + verify)
+│   ├── db.js                         # SQLite local user store (seed + verify)
+│   └── guess-limit.js                # limit for wrong passwords
 ├── data/app.db                       # SQLite file (created at runtime; git-ignored)
 ├── angular.json                      # proxyConfig: proxy.conf.cjs
 ├── tsconfig.json / tsconfig.app.json # includes SDK source for compilation

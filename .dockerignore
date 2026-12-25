@@ -1,9 +1,11 @@
 # === Secrets / environment ===
 # Never copy any env file into the image. Inject secrets at runtime via
 # env_file / orchestrator secrets instead.
-.env
-.env.*
+**/.env
+**/.env.*
 *.env
+# Without secrets. The image of the Laravel sample needs it.
+!**/.env.example
 
 # === Version control ===
 .git
@@ -50,6 +52,19 @@ bootstrap/cache/*.php
 npm-debug.log
 yarn-error.log
 
+# Local files inside folders that the image needs. Earlier versions wrote QR codes
+# with two-factor secrets to public/assets.
+public/assets
+public/build
+public/downloads
+public/hot
+public/storage
+storage/app/*
+!storage/app/.gitignore
+storage/framework/down
+storage/framework/maintenance.php
+database/*.sqlite
+
 # === Tests ===
 tests
 phpunit.xml
@@ -60,6 +75,7 @@ phpunit.xml
 design-preview.html
 DESIGN_SYSTEM.md
 AUDIT_REPORT.md
+security-audit-*
 PACKAGES_REVIEW.md
 README.md
 

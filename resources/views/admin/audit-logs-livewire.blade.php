@@ -5,19 +5,9 @@
     <div class="os-container">
         {{-- Header --}}
         <div class="mb-8 os-card os-card-pad">
-            <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <span class="os-eyebrow">Audit trail</span>
-                    <h1 class="mt-2 text-2xl font-semibold tracking-tight text-[var(--color-ink)]">Audit logs</h1>
-                    <p class="mt-1.5 text-sm text-[var(--color-muted)]">Monitor all authentication and system events.</p>
-                </div>
-                <div class="flex items-center">
-                    <span class="os-badge os-badge-accent">
-                        <i class="fa-solid fa-circle-check"></i>
-                        Live monitoring
-                    </span>
-                </div>
-            </div>
+            <span class="os-eyebrow">Audit trail</span>
+            <h1 class="mt-2 text-2xl font-semibold tracking-tight text-[var(--color-ink)]">Audit logs</h1>
+            <p class="mt-1.5 text-sm text-[var(--color-muted)]">Sign-ins, tokens, and changes to accounts and settings.</p>
         </div>
 
         <div class="os-card overflow-hidden">

@@ -73,7 +73,7 @@
         <table class="min-w-full">
             <thead class="bg-[var(--color-surface-2)] border-b border-[var(--color-line)]">
                 <tr>
-                    <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">Timestamp</th>
+                    <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">Time (UTC)</th>
                     <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">User</th>
                     <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">Event</th>
                     <th class="px-6 py-3 text-left text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">Client system</th>

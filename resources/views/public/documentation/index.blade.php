@@ -43,7 +43,7 @@
         <div class="os-card os-card-pad os-card-hover">
             <div class="os-icon-tile mb-4"><i class="fas fa-chart-line text-sm"></i></div>
             <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-1.5">Audit &amp; monitoring</h3>
-            <p class="text-sm text-[var(--color-muted)] leading-relaxed">Full audit trail with IP tracking, user agent logging, and real-time dashboards.</p>
+            <p class="text-sm text-[var(--color-muted)] leading-relaxed">Audit log of sign-ins, tokens and administrative changes, with address and browser, and a dashboard.</p>
         </div>
     </div>
 </section>
@@ -57,7 +57,7 @@
                 <div class="os-icon-tile os-icon-tile-ink"><i class="fas fa-sitemap text-sm"></i></div>
                 <h3 class="text-base font-semibold text-[var(--color-ink)]">System architecture</h3>
             </div>
-            <p class="text-sm text-[var(--color-muted)] leading-relaxed mb-3">Admin, user, and public separation, Livewire components, and the comprehensive security layer.</p>
+            <p class="text-sm text-[var(--color-muted)] leading-relaxed mb-3">The parts of One System, and what happens during a sign-in.</p>
             <span class="text-sm font-medium text-[var(--color-accent)] inline-flex items-center">
                 Read more <i class="fas fa-arrow-right ml-1.5 text-xs group-hover:translate-x-0.5 transition-transform"></i>
             </span>
@@ -67,7 +67,7 @@
                 <div class="os-icon-tile os-icon-tile-ink"><i class="fas fa-database text-sm"></i></div>
                 <h3 class="text-base font-semibold text-[var(--color-ink)]">Database schema</h3>
             </div>
-            <p class="text-sm text-[var(--color-muted)] leading-relaxed mb-3">PostgreSQL design with security isolation, access controls, and audit trails.</p>
+            <p class="text-sm text-[var(--color-muted)] leading-relaxed mb-3">The tables, and what each of them is for.</p>
             <span class="text-sm font-medium text-[var(--color-accent)] inline-flex items-center">
                 Read more <i class="fas fa-arrow-right ml-1.5 text-xs group-hover:translate-x-0.5 transition-transform"></i>
             </span>
@@ -126,7 +126,7 @@
             <div class="os-icon-tile os-icon-tile-ink"><i class="fab fa-java text-lg"></i></div>
             <div class="min-w-0 flex-1">
                 <span class="text-sm font-semibold text-[var(--color-ink)]">Java Spring</span>
-                <p class="text-xs text-[var(--color-muted)] mt-0.5">Spring Security &middot; 8 min</p>
+                <p class="text-xs text-[var(--color-muted)] mt-0.5">Servlet filter &middot; 8 min</p>
             </div>
             <i class="fas fa-chevron-right text-[var(--color-faint)] text-xs group-hover:text-[var(--color-muted)] transition-colors"></i>
         </a>
@@ -181,7 +181,7 @@
     <div class="os-codeblock">
         <div class="os-codeblock-head">
             <span class="flex items-center gap-2"><i class="fab fa-laravel"></i> routes/web.php</span>
-            <button onclick="copyCode()" id="copy-btn" class="hover:text-[var(--color-line-strong)] transition-colors flex items-center gap-1">
+            <button type="button" id="copy-btn" class="hover:text-[var(--color-line-strong)] transition-colors flex items-center gap-1">
                 <i class="fas fa-copy"></i> Copy
             </button>
         </div>
@@ -189,13 +189,13 @@
 <span class="text-[#a5b4fc]">composer require</span> <span class="text-[#e2e8f0]">insol-dev/central-authentication-server</span>
 
 <span class="text-[#94a3b8]">// Protect routes with the SSO middleware</span>
-<span class="text-[#a5b4fc]">Route</span>::middleware([<span class="text-[#e2e8f0]">'sso.auth'</span>])->group(function () {
+<span class="text-[#a5b4fc]">Route</span>::middleware([<span class="text-[#e2e8f0]">'cas.auth'</span>])->group(function () {
     <span class="text-[#a5b4fc]">Route</span>::get(<span class="text-[#e2e8f0]">'/dashboard'</span>, [DashboardController::class, <span class="text-[#e2e8f0]">'index'</span>]);
     <span class="text-[#a5b4fc]">Route</span>::get(<span class="text-[#e2e8f0]">'/profile'</span>,   [ProfileController::class, <span class="text-[#e2e8f0]">'show'</span>]);
 });
 
 <span class="text-[#94a3b8]">// Access the authenticated user</span>
-$user = session(<span class="text-[#e2e8f0]">'sso_user'</span>);</code></pre>
+$user = session(<span class="text-[#e2e8f0]">'cas_user'</span>);</code></pre>
     </div>
 </section>
 
@@ -291,7 +291,9 @@ $user = session(<span class="text-[#e2e8f0]">'sso_user'</span>);</code></pre>
     </div>
 </section>
 
-<script>
+<script nonce="{{ Vite::cspNonce() }}">
+document.getElementById('copy-btn').addEventListener('click', copyCode);
+
 function copyCode() {
     const code = document.getElementById('code-block').textContent;
     navigator.clipboard.writeText(code);

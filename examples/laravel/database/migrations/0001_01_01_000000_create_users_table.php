@@ -7,9 +7,8 @@ use Illuminate\Support\Facades\Schema;
 /**
  * Base users table. Optional for this sample: the demo stores the CAS user in
  * the session and does not create local users by default. It is provided only
- * so that, if you enable CAS_CREATE_LOCAL_USERS=true, the package's callback can
- * create/update a local record. The package also ships its own migration that
- * adds the cas_* columns on top of this table.
+ * so that, if you enable CAS_LOCAL_LOGIN and CAS_CREATE_LOCAL_USERS, the package's
+ * own callback can create a local record. The package adds no columns to it.
  */
 return new class extends Migration
 {

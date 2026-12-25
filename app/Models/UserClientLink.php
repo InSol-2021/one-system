@@ -18,17 +18,42 @@ class UserClientLink extends Model
         'user_id',
         'client_system_id',
         'linked_username',
-        'encrypted_password',
         'is_active',
         'last_used',
         'permissions',
+        'show_in_dashboard',
+    ];
+
+    /** Written by older versions only. Linking an account again clears it. */
+    protected $hidden = [
+        'encrypted_password',
     ];
 
     protected $casts = [
         'is_active' => 'boolean',
+        'show_in_dashboard' => 'boolean',
         'last_used' => 'datetime',
         'permissions' => 'array',
     ];
+
+    /**
+     * The account in the client system that this link opens, or null when nothing
+     * shows that it is the user's. Either its password was checked, or it has the
+     * user's own name: today, not only when the link was made, because an address
+     * can pass to somebody else.
+     */
+    public function accountName(): ?string
+    {
+        return $this->verified_username === $this->linked_username
+            ? $this->linked_username
+            : $this->user->ownName((string) $this->linked_username);
+    }
+
+    /** A link without a name only holds settings and stands for the user's own identity. */
+    public function isProven(): bool
+    {
+        return $this->linked_username === null || $this->accountName() !== null;
+    }
 
     /**
      * User relationship

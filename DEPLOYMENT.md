@@ -1,137 +1,221 @@
-# One System — Unified Single-Server Deployment
+# Deployment
 
-Run the **CAS server** and **all ten sample applications** together on one host with
-Docker Compose. The CAS server provides single sign-on; each sample (ports 9101–9110)
-demonstrates one client SDK doing the full SSO flow against it.
+One System runs as one Docker container with nginx, PHP, the queue worker and
+the scheduler. The PostgreSQL database runs outside of it.
 
+You need:
+
+- a Linux server with Docker and its Compose plugin,
+- a PostgreSQL database and a user that owns it,
+- a domain name that points to the server. Without HTTPS, passwords and sign-in
+  tokens can be read on the way.
+
+## 1. Settings
+
+```bash
+git clone https://github.com/InSol-2021/one-system.git
+cd one-system
+cp .env.example .env
+chmod 600 .env
 ```
-                         ┌─────────────────────────────────────────┐
-   browser ─────────────▶│  CAS server (One System)  :8000          │
-        ▲                │  Postgres · Redis · Nginx · PHP-FPM      │
-        │ SSO redirect   └───────────────┬─────────────────────────┘
-        │                                │ server-to-server /api/validate-token
-        │                                ▼
-   ┌────┴───────────────────────────────────────────────────────────────────┐
-   │ examples/  (one docker-compose, shared network)                          │
-   │ laravel:9101 nodejs:9102 javascript:9103 python:9104 java:9105           │
-   │ dotnet:9106 react:9107 nextjs:9108 vue:9109 angular:9110                  │
-   └──────────────────────────────────────────────────────────────────────────┘
-```
 
-## Prerequisites
+`.env.example` explains the settings. Put values that contain a blank, `#` or
+`$` in single quotes. Fill in at least these in `.env`:
 
-- Docker Engine 20.10+ and Docker Compose v2.
-- This repository on the server. All sample images build with the **repo root as the
-  build context** (each sample links its SDK from `packages/`), already wired in
-  `examples/docker-compose.yml`.
-
-## Ports
-
-| Service | Port | Service | Port |
-|---|---|---|---|
-| CAS server | 8000 (see CAS compose) | dotnet | 9106 |
-| laravel | 9101 | react | 9107 |
-| nodejs | 9102 | nextjs | 9108 |
-| javascript | 9103 | vue | 9109 |
-| python | 9104 | angular | 9110 |
-| java | 9105 | | |
-
-## Step 1 — Configure the CAS server
-
-The security remediation requires real values; copy `.env.docker` to `.env` and set:
-
-| Variable | Why |
+| Setting | Value |
 |---|---|
-| `APP_KEY` | `php artisan key:generate` (or set a base64 key). Rotated value invalidates old sessions. |
-| `APP_ENV=production`, `APP_DEBUG=false` | Never expose stack traces in production. |
-| `JWT_SECRET` | **Required — fails closed if empty.** Strong random value; signs SSO JWTs. |
-| `DB_*`, `REDIS_PASSWORD` | Real, non-default credentials. |
-| `RECAPTCHAV3_SITEKEY`, `RECAPTCHAV3_SECRET` | Real keys (the package reads these exact names). |
-| `CORS_ALLOWED_ORIGINS` | Comma-separated exact origins (the sample hosts). No `*` with credentials. |
-| `SESSION_SECURE_COOKIE=true` | Serve over **HTTPS** in production or cookies won't be sent. |
-| `TRUSTED_PROXIES` | Specific proxy CIDRs if behind a load balancer/reverse proxy. |
+| `APP_URL` | The public address, for example `https://sso.example.com` |
+| `APP_KEY` | Output of `echo "base64:$(openssl rand -base64 32)"` |
+| `JWT_SECRET` | Output of `openssl rand -hex 48` |
+| `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | The database. For one on the same server: `DB_HOST=host.docker.internal` |
+| `DB_SSLMODE` | If the database is on another server: `verify-full`, see below, or at least `require` |
+| `FORCE_HTTPS` | `true`. Browsers are redirected to HTTPS; client systems that still call `http://` are refused |
+| `MAIL_*` | Without mail, nobody can reset a password or change an email address |
 
-## Step 2 — Start the CAS server (creates the shared network)
+Keep a copy of `APP_KEY` in a safe place, but not with the backups. Without it,
+nobody can read the two-factor secrets in the database.
+
+**Encrypted connection to the database.** With `DB_SSLMODE=require` nobody can
+read along, but One System does not notice if another computer answers in place
+of the database. `verify-full` does. It needs the certificate of the authority
+(CA) that signed the certificate of the database server: save it as
+`docker/certs/ca.crt` and set `DB_SSL_ROOT_CERT=/certs/ca.crt`. If it is a
+well-known authority, `DB_SSL_ROOT_CERT=system` does without the file.
+
+## 2. Start
+
+**With HTTPS included.** Set `DOMAIN=sso.example.com` in `.env`. The domain needs
+an IPv4 address (A record) that leads to this server, and no IPv6 address (AAAA
+record). Ports 80 and 443 have to be free and reachable from the internet; the
+certificate is requested and renewed automatically:
 
 ```bash
-# from the repo root
-docker compose -f docker-compose.yml up -d --build      # or docker-production.yml for the full prod stack
+docker compose -f docker-production.yml --profile https up -d --build
 ```
 
-This creates the `one-system-network` that the samples attach to.
-
-## Step 3 — Migrate and seed
+**Behind your own proxy on this server.** One System then listens only on
+`127.0.0.1:8000`:
 
 ```bash
-# run the schema migrations, including the two new security migrations:
-#   2026_06_18_000001_hash_existing_client_secrets
-#   2026_06_18_000002_encrypt_existing_2fa_secrets
-docker compose -f docker-compose.yml exec php php artisan migrate --force
-
-# seed an admin/user and register the ten sample apps as client systems:
-docker compose -f docker-compose.yml exec php php artisan db:seed --force
-docker compose -f docker-compose.yml exec php php artisan db:seed \
-    --class="Database\\Seeders\\SampleClientsSeeder" --force
+docker compose -f docker-production.yml up -d --build
 ```
 
-`SampleClientsSeeder` registers `laravel-sample` … `angular-sample` with the callback
-URLs in `examples/README.md` and the demo secrets in `examples/.env.example` (stored
-hashed). Override `*_CAS_SECRET` and `SAMPLE_BASE_HOST` for real deployments, then re-seed.
+The proxy has to say who sent a request, and that it came over HTTPS. In nginx:
 
-## Step 4 — Configure and start the samples
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:8000;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+Leave `TRUSTED_PROXIES` empty: One System then believes only programs on this
+server.
+
+**Behind a proxy on another computer.** Start One System with the same command,
+but set two values in `.env` first:
+
+- `HTTP_BIND`: an address of this server that only the proxy can reach, for
+  example `10.0.0.5:8000`. Docker opens this port even if a firewall such as
+  `ufw` closes it.
+- `TRUSTED_PROXIES`: the address of the proxy. Never `*` or a whole network:
+  everybody named here can pretend to have another address, and so avoid the
+  sign-in limits and the IP whitelist.
+
+The container updates the database tables every time it starts.
+
+## 3. First administrator
+
+```bash
+docker compose -f docker-production.yml exec -u www one-system php artisan db:seed --force
+```
+
+This creates the account `admin` and prints its random password once. Sign in,
+set your own email address and password, and switch on two-factor
+authentication. The command does nothing if there already is an administrator.
+
+## 4. Check
+
+```bash
+docker compose -f docker-production.yml exec -u www one-system php artisan cas:security-check
+```
+
+The command changes nothing. Fix every `FAIL`, and read every `WARN`.
+
+## Backups
+
+`scripts/backup-database.sh` writes an encrypted copy of the database. The
+server only knows the public key, so nobody can read the backups with what is on
+the server. It needs `pg_dump` and [`age`](https://github.com/FiloSottile/age)
+on the server.
+
+Create the key pair once, on another computer, and keep the file there:
+
+```bash
+age-keygen -o one-system-backup.key
+```
+
+Then add a line to the crontab of a user who can read `.env`:
+
+```
+15 2 * * * BACKUP_PUBLIC_KEY=age1... /path/to/one-system/scripts/backup-database.sh /var/backups/one-system
+```
+
+The script reads `DB_*` from `.env`. Two values there are only right inside the
+container. If you use them, put the right ones for the server in front of the
+command in that line: `DB_HOST=127.0.0.1` instead of `host.docker.internal`, and
+`DB_SSL_ROOT_CERT=/path/to/one-system/docker/certs/ca.crt` instead of
+`/certs/ca.crt`.
+
+Backups are deleted after 14 days (`BACKUP_KEEP_DAYS`). Copy them to another
+place as well. Test a restore from time to time; the head of the script shows
+the command.
+
+## Monitoring
+
+| Address | Answers `200` if |
+|---|---|
+| `/health` | the application runs. Docker checks this itself |
+| `/health/database` | the application reaches its database |
+
+Let a monitoring service watch `/health/database`: without the database nobody
+can sign in, although `/health` still answers.
+
+```bash
+docker compose -f docker-production.yml logs -f one-system
+```
+
+shows the requests, without tokens. The application's own log is in
+`storage/logs` inside the container. The log of the included HTTPS proxy
+(`logs https`) names complete addresses while One System does not answer, also
+those of password reset links. Do not pass it on.
+
+## Updates
+
+Read the changelog at `/docs/changelog` first, and make a backup.
+
+```bash
+git pull
+docker tag one-system-cas:latest one-system-cas:previous
+docker compose -f docker-production.yml up -d --build
+docker compose -f docker-production.yml exec -u www one-system php artisan cas:security-check
+```
+
+Add `--profile https` as in step 2 if you use it.
+
+**From a version before 2.2.0:**
+
+1. Read the upgrade notes in the changelog. Some settings have to be right before
+   the first start, for example `TRUSTED_PROXIES`.
+2. Stop the old containers with the file they were started with, for example
+   `docker compose -f docker-compose.yml down`. Never add `-v`: that deletes the
+   volumes.
+3. Compare your `.env` with `.env.example`, and start as in step 2 above.
+4. Run `php artisan cas:remove-old-secrets` the same way as the security check.
+   It tells what earlier versions left in the database, for example passwords for
+   client systems, and asks before it removes anything. Do this last: until then
+   you can still go back to the version you had. Afterwards that version cannot
+   read the password of the mail server any more.
+
+## Sample applications
+
+The eleven samples in [`examples/`](examples) show each SDK at work. They have
+publicly known logins, so use them only for demonstrations, and not beside a
+One System that people really use: they share its network, and it believes what
+programs there say about the sender of a request. Give them another host name than
+One System, because browsers send cookies to every port of the same host.
 
 ```bash
 cd examples
 cp .env.example .env
-#   - set CAS_PUBLIC_URL to a URL reachable by BOTH browsers and containers
-#   - set SAMPLE_BASE_HOST to the host browsers use
-#   - override the *_CAS_SECRET values to match the seeder if you changed them
+```
+
+In `examples/.env`, set `CAS_PUBLIC_URL`, `SAMPLE_BASE_HOST`, and for each
+sample a `…_CAS_SECRET` of its own (`openssl rand -hex 32`). Browsers and the
+samples' containers both have to reach `CAS_PUBLIC_URL`. If the containers cannot,
+add `CAS_INTERNAL_URL=http://one-system-cas`; that works only without
+`FORCE_HTTPS=true`. Then register the samples at One System, and start them:
+
+```bash
+docker exec -u www --env-file .env one-system-cas php artisan db:seed --class='Database\Seeders\SampleClientsSeeder' --force
 docker compose up -d --build
 ```
 
-Open `http://localhost:9101` … `http://localhost:9110`. Each sample: **Login** →
-CAS authenticates → callback → server-to-server token validation → shows the user → **Logout**.
+They run on ports 9101 to 9111. The images install the SDKs from the public
+registries, not from `packages/`.
 
-## The CAS URL (split horizon) — important
+## Problems
 
-Each sample uses **one** `CAS_BASE_URL` for both the browser login redirect and the
-server-side token validation, so it must resolve from **both** places:
-
-- **Real server:** use the server's domain or LAN IP (e.g. `http://203.0.113.10:8000`
-  or `https://cas.example.com`). Browsers and containers both reach it. Recommended.
-- **Docker Desktop (localhost only):** containers cannot use `localhost` to reach the
-  host, so `CAS_PUBLIC_URL=http://host.docker.internal:8000` is the default and each
-  service sets `extra_hosts: host.docker.internal:host-gateway`. Browsers still use
-  `http://localhost:8000`; register callback URLs with `SAMPLE_BASE_HOST=http://localhost`.
-
-## Per-sample notes
-
-- Build context is the repo root for every image (already set in the compose).
-- **SPA samples (react, vue, angular) and Next.js** bake some *public* config at build
-  time. The compose passes the canonical `CAS_*` runtime env; if a sample needs its public
-  values (server URL, client id, callback — **never the secret**) at build time, consult
-  that sample's `README.md` for its exact `VITE_*` / `NEXT_PUBLIC_*` / Angular env names and
-  add them as `build.args`. The secret stays server-side only.
-- Each sample's own `README.md` documents its exact env keys, callback path, and run command.
-
-## Security checklist (post-remediation)
-
-- [ ] `JWT_SECRET` set (server refuses to issue/validate SSO tokens otherwise).
-- [ ] `APP_DEBUG=false`, `APP_ENV=production`.
-- [ ] Served over HTTPS; `SESSION_SECURE_COOKIE=true`; `TRUSTED_PROXIES` set if proxied.
-- [ ] `CORS_ALLOWED_ORIGINS` enumerated (no wildcard with credentials).
-- [ ] Real reCAPTCHA keys (`RECAPTCHAV3_SITEKEY` / `RECAPTCHAV3_SECRET`).
-- [ ] DB/Redis/Grafana passwords are strong and not the committed placeholders.
-- [ ] Migrations run (client secrets hashed; 2FA secrets encrypted at rest).
-- [ ] Demo `*_CAS_SECRET` values replaced with strong per-client secrets and re-seeded.
-- [ ] Admin/user routes confirmed gated (`cas.auth` / `cas.admin`); see `AUDIT_REPORT.md`.
-
-## Troubleshooting
-
-- **Sample build fails on the SDK dependency:** confirm you are building via
-  `examples/docker-compose.yml` (context = repo root). Building from inside `examples/<x>/` fails.
-- **Login redirects but callback errors:** the registered `callback_url` must exactly match
-  the sample's `CAS_CALLBACK_URL` (scheme, host, port, path). Re-check the seeder vs `examples/.env`.
-- **Token validation 401:** the sample's `CAS_CLIENT_SECRET` must match the seeded secret
-  for that `client_id`. Re-seed after changing secrets.
-- **`network one-system-network not found`:** start the CAS stack first (Step 2).
+| Problem | Reason |
+|---|---|
+| The container stops at once | `APP_KEY` or `JWT_SECRET` is missing. The log says which |
+| The log repeats "Next attempt in 5 seconds" | The database does not answer. The reason follows in the same line |
+| `root certificate file … does not exist` | `DB_SSLMODE=verify-full` needs `DB_SSL_ROOT_CERT`, see step 1 |
+| Too many redirects | The proxy does not send `X-Forwarded-Proto`, or it runs on another computer and is not named in `TRUSTED_PROXIES` |
+| The audit log shows the same address for everybody | The same with `X-Forwarded-For`. All visitors then share one sign-in limit |
+| Signing in leads back to the sign-in page | `SESSION_SECURE_COOKIE=true`, but the page was opened without HTTPS |
+| A client gets `403 Access denied` | The IP whitelist has active entries, and the client's server is not one of them |
+| A client gets `401 Invalid client credentials` | Its client ID or secret is wrong, or the client system is switched off |
+| `network one-system-network not found` | Start One System before the samples |

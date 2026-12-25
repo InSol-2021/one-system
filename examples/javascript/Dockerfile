@@ -8,7 +8,7 @@
 #
 #   (Run from the `one-system/` directory so the example is inside the build
 #    context.)
-FROM node:18-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 
@@ -24,6 +24,7 @@ RUN npm install --omit=dev
 # App source.
 COPY examples/javascript/server.js ./server.js
 COPY examples/javascript/db.js ./db.js
+COPY examples/javascript/guess-limit.js ./guess-limit.js
 COPY examples/javascript/public ./public
 
 # Writable directory for the SQLite user store (./data/app.db at runtime).

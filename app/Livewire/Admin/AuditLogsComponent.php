@@ -66,7 +66,8 @@ class AuditLogsComponent extends Component
     public function render()
     {
         $query = AuditLog::with(['user', 'clientSystem'])
-            ->orderBy('created_at', 'desc');
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
 
         if (!empty($this->search)) {
             $query->where(function($q) {

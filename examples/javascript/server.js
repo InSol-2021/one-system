@@ -26,6 +26,7 @@ const express = require('express');
 // Local username/password store (SQLite). This is what makes the sample a REAL
 // app with its OWN accounts, in addition to the CAS Single-Sign-On flow.
 const { authenticate } = require('./db');
+const { tooManyWrong, countWrong } = require('./guess-limit');
 
 // --- Config from environment (see .env.example) ---
 // INTERNAL/back-channel base: used for SERVER-TO-SERVER token validation. In a
@@ -54,20 +55,28 @@ app.use(express.urlencoded({ extended: false }));
 // Maps an opaque session id (stored in an httpOnly cookie) -> the user object.
 // The SAME store backs both CAS-SSO sessions and local username/password logins.
 const sessions = new Map();
+const SESSION_SECONDS = 3600;
 
 /**
  * Create the app's OWN session for a user and set the `sid` cookie on the
  * response. Used by both the CAS validation flow and the local /login flow, so
  * the rest of the app (/api/me, /api/logout) treats them identically.
+ * Every login gets a new random id, and the session it replaces is removed.
  */
-function createSession(res, user) {
+function createSession(req, res, user) {
+  const now = Date.now();
+  sessions.delete(parseCookies(req).sid);
+  for (const [id, session] of sessions) {
+    if (session.expiresAt <= now) sessions.delete(id);
+  }
+
   const sid = crypto.randomBytes(24).toString('hex');
-  sessions.set(sid, user);
+  sessions.set(sid, { user, expiresAt: now + SESSION_SECONDS * 1000 });
+  const secure = req.secure ? '; Secure' : '';
   res.setHeader(
     'Set-Cookie',
-    `sid=${sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=3600`
+    `sid=${sid}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_SECONDS}${secure}`
   );
-  return sid;
 }
 
 function parseCookies(req) {
@@ -81,8 +90,8 @@ function parseCookies(req) {
 }
 
 function getSessionUser(req) {
-  const sid = parseCookies(req).sid;
-  return sid && sessions.has(sid) ? sessions.get(sid) : null;
+  const session = sessions.get(parseCookies(req).sid);
+  return session && session.expiresAt > Date.now() ? session.user : null;
 }
 
 /**
@@ -108,6 +117,9 @@ app.get('/api/config', (_req, res) => {
     clientId: CAS_CLIENT_ID,
     callbackUrl: CAS_CALLBACK_URL,
     backendValidateUrl: '/api/auth/validate',
+    // The pages ask GET /api/me who is signed in, so the browser SDK need not
+    // keep a copy of the user in sessionStorage.
+    persistUser: false,
   });
 });
 
@@ -126,6 +138,8 @@ app.post('/api/auth/validate', async (req, res) => {
     const casResp = await fetch(`${CAS_BASE_URL}/api/validate-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      redirect: 'error', // the secret goes to CAS_BASE_URL only
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         token,
         client_id: CAS_CLIENT_ID,
@@ -135,18 +149,18 @@ app.post('/api/auth/validate', async (req, res) => {
 
     const data = await casResp.json().catch(() => ({}));
 
-    if (!casResp.ok || !data.valid) {
+    if (casResp.status !== 200 || data.valid !== true || !data.user?.id || !data.user.username) {
       // CAS returns 401 { error } on failure.
       return res.status(401).json({ error: data.error || 'Token validation failed' });
     }
 
     // Token is valid + single-use is now consumed. Create OUR OWN session.
-    createSession(res, data.user);
+    createSession(req, res, data.user);
 
-    // Return the user to the browser SDK (it stores it for UI rendering).
+    // Return the user to the browser SDK.
     return res.json({ user: data.user, expires_at: data.expires_at });
   } catch (err) {
-    console.error('[CAS] Server-to-server validation error:', err.message);
+    console.error('[CAS] Server-to-server validation error:', err.cause?.code || err.cause?.message || err.name);
     return res.status(502).json({ error: 'Could not reach CAS server' });
   }
 });
@@ -161,8 +175,8 @@ app.get('/api/me', (req, res) => {
 });
 
 /**
- * POST /api/logout — clear OUR session. (CAS server logout is optional and handled
- * by the browser SDK's logout(), which calls {CAS_BASE}/api/logout.)
+ * POST /api/logout — end OUR session. The session at the CAS server is another one: see (d) in
+ * the README.
  */
 app.post('/api/logout', (req, res) => {
   const sid = parseCookies(req).sid;
@@ -252,6 +266,8 @@ app.get('/login', (req, res) => {
  *
  * The validation call is detected by the presence of `client_validation`
  * (and/or an `Accept: application/json` request).
+ *
+ * After too many wrong passwords, both get a 429 for a while, see guess-limit.js.
  */
 app.post('/login', (req, res) => {
   const body = req.body || {};
@@ -265,26 +281,29 @@ app.post('/login', (req, res) => {
     body.client_validation === 1 ||
     body.client_validation === '1';
 
-  const user = authenticate(username, password);
+  const blocked = tooManyWrong(username, req.ip);
+  const user = blocked ? null : authenticate(username, password);
+  if (!user && !blocked) countWrong(username, req.ip);
+  const refused = blocked ? 429 : 401;
 
   // --- (2) CAS link-validation contract: no session, JSON only. ---
   if (isValidationCall) {
     if (user) return res.status(200).json({ success: true });
-    return res.status(401).json({ success: false });
+    return res.status(refused).json({ success: false });
   }
 
   // --- (1) Browser login. ---
   if (!user) {
+    const error = blocked
+      ? 'Too many wrong passwords. Please try again in 15 minutes.'
+      : 'Invalid username or password';
     // An XHR/fetch caller (Accept: application/json) gets JSON; a form gets HTML.
-    if (wantsJson) return res.status(401).json({ error: 'Invalid username or password' });
-    return res
-      .status(401)
-      .type('html')
-      .send(renderLoginPage({ error: 'Invalid username or password', username }));
+    if (wantsJson) return res.status(refused).json({ error });
+    return res.status(refused).type('html').send(renderLoginPage({ error, username }));
   }
 
   // Success: establish the app's OWN local session (same session CAS uses).
-  createSession(res, user);
+  createSession(req, res, user);
   if (wantsJson) return res.json({ user });
   return res.redirect('/');
 });

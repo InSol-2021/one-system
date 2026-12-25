@@ -3,12 +3,11 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { CasClient } from './cas-client';
-import type { CasConfig, CasContextValue, CasUser } from './types';
+import { CasClient, isCallbackPending, takeTokenFromUrl } from './cas-client.js';
+import type { CasConfig, CasContextValue, CasUser } from './types.js';
 
 /**
  * React Context for CAS authentication state and actions.
@@ -48,10 +47,17 @@ export interface CasProviderProps {
  * Wrap your application (or a subtree) in `<CasProvider>` to enable CAS
  * authentication. On mount the provider will:
  *
- * 1. Check `sessionStorage` for an existing user session.
- * 2. If the URL contains a `?token=` parameter (i.e. the CAS redirect
- *    callback), automatically validate it via the backend and establish
- *    a session.
+ * 1. If this is the callback page and the URL contains a `?token=` parameter,
+ *    take it out of the URL, validate it via the backend and establish a
+ *    session.
+ * 2. Otherwise restore an existing user session.
+ *
+ * A token that the backend refuses sets `error`. A user who was signed in before
+ * stays signed in.
+ *
+ * Render it outside your router (`<CasProvider><BrowserRouter>`). A router
+ * copies the address when it is created, and only in that order the token is
+ * gone by then.
  *
  * @example
  * ```tsx
@@ -66,7 +72,7 @@ export interface CasProviderProps {
  *         callbackUrl: 'https://myapp.com/auth/callback',
  *         backendValidateUrl: '/api/auth/validate',
  *       }}
- *       onAuthSuccess={(user) => console.log('Logged in:', user.username)}
+ *       onAuthSuccess={() => console.log('Signed in')}
  *       onAuthError={(err) => console.error('Auth failed:', err)}
  *     >
  *       <YourApp />
@@ -86,10 +92,12 @@ export function CasProvider({
   const [error, setError] = useState<string | null>(null);
 
   // Stable reference to the CAS client — recreated only when config changes
-  const client = useMemo(() => new CasClient(config), [config]);
-
-  // Guard to ensure the callback is handled at most once (React strict-mode safe)
-  const callbackHandled = useRef(false);
+  const client = useMemo(() => {
+    // Here and not in the effect below, because the effects of the children
+    // run before it and could read the token or send it in a Referer header.
+    takeTokenFromUrl(config);
+    return new CasClient(config);
+  }, [config]);
 
   // -------------------------------------------------------------------------
   // Initialisation
@@ -99,12 +107,10 @@ export function CasProvider({
 
     async function init() {
       try {
-        // 1. If there is a ?token= in the URL, handle the callback
-        const token = client.extractTokenFromUrl();
-
-        if (token && !callbackHandled.current) {
-          callbackHandled.current = true;
-
+        // 1. If there was a ?token= in the URL, handle the callback. Strict
+        //    mode and a new `config` object run this effect again. The second
+        //    run then waits for the validation that the first one started.
+        if (isCallbackPending()) {
           const validatedUser = await client.handleCallback();
 
           if (!cancelled && validatedUser) {
@@ -113,7 +119,7 @@ export function CasProvider({
             onAuthSuccess?.(validatedUser);
           }
         } else {
-          // 2. Otherwise, try to restore a session from sessionStorage
+          // 2. Otherwise, try to restore a session
           const existingUser = client.getUser();
 
           if (!cancelled && existingUser) {
@@ -125,7 +131,7 @@ export function CasProvider({
           const message =
             err instanceof Error ? err.message : 'Authentication failed';
           setError(message);
-          setUser(null);
+          setUser(client.getUser());
           onAuthError?.(message);
         }
       } finally {
@@ -154,11 +160,13 @@ export function CasProvider({
     [client],
   );
 
+  const consumeReturnUrl = useCallback(() => client.consumeReturnUrl(), [client]);
+
   const logout = useCallback(
     async (redirectUrl?: string) => {
-      await client.logout(redirectUrl);
       setUser(null);
       setError(null);
+      await client.logout(redirectUrl);
     },
     [client],
   );
@@ -189,11 +197,12 @@ export function CasProvider({
       isLoading,
       error,
       login,
+      consumeReturnUrl,
       logout,
       hasRole,
       hasAnyRole,
     }),
-    [user, isLoading, error, login, logout, hasRole, hasAnyRole],
+    [user, isLoading, error, login, consumeReturnUrl, logout, hasRole, hasAnyRole],
   );
 
   return <CasContext.Provider value={value}>{children}</CasContext.Provider>;

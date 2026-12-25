@@ -61,9 +61,9 @@ class VerifyDataCommand extends Command
         
         // Check for duplicate usernames
         $duplicateUsernames = DB::select("
-            SELECT username, COUNT(*) as count
+            SELECT LOWER(username) AS username, COUNT(*) as count
             FROM cas_user.users 
-            GROUP BY username 
+            GROUP BY LOWER(username)
             HAVING COUNT(*) > 1
         ");
         
@@ -79,9 +79,9 @@ class VerifyDataCommand extends Command
         
         // Check for duplicate emails
         $duplicateEmails = DB::select("
-            SELECT email, COUNT(*) as count
+            SELECT LOWER(email) AS email, COUNT(*) as count
             FROM cas_user.users 
-            GROUP BY email 
+            GROUP BY LOWER(email)
             HAVING COUNT(*) > 1
         ");
         

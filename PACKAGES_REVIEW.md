@@ -1,5 +1,8 @@
 # One System CAS Client SDK — Package Review Report
 
+> This review is from mid-2026. The packages and the server have changed since then, for example what
+> they store and sign: each package's README describes the current state.
+
 This report synthesizes the per-package code reviews of the One System CAS client SDKs against the
 authoritative One System CAS server protocol (the Laravel server ground truth). It covers protocol
 conformance, cross-package consistency, per-package findings, and prioritized follow-ups.

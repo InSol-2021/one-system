@@ -6,24 +6,23 @@
   "scripts": {
     "dev": "next dev -p 9108",
     "build": "next build",
-    "start": "next start -p 9108",
-    "lint": "next lint"
+    "start": "next start -p 9108"
   },
   "dependencies": {
     "@cas-system/nextjs-cas-client": "^1.0.1",
-    "better-sqlite3": "^11.8.1",
-    "next": "^14.2.5",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "better-sqlite3": "^12.6.2",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.12",
     "@types/node": "^22.0.0",
-    "@types/react": "^18.3.3",
-    "@types/react-dom": "^18.3.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.2.0",
     "typescript": "^5.5.3"
   },
   "engines": {
-    "node": ">=18.17.0"
+    "node": ">=22"
   }
 }

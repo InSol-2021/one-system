@@ -5,6 +5,7 @@ import com.cassystem.client.CasClient;
 import com.cassystem.client.CasConfig;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
+import org.springframework.boot.web.servlet.ServletContextInitializer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -61,8 +62,16 @@ public class CasConfiguration {
         FilterRegistrationBean<CasAuthFilter> reg = new FilterRegistrationBean<>();
         // CasAuthFilter(casClient, loginUrl): redirect unauthenticated users to /login.
         reg.setFilter(new CasAuthFilter(casClient, "/login"));
+        // Every filter needs its own name: Spring Boot ignores a second one with the same name.
+        reg.setName("casAuthFilter");
         reg.addUrlPatterns("/profile/*");
         reg.setOrder(1);
         return reg;
+    }
+
+    /** Only send the session cookie over HTTPS when that is how browsers reach this app. */
+    @Bean
+    public ServletContextInitializer secureSessionCookie(@Value("${cas.callback-url}") String callbackUrl) {
+        return context -> context.getSessionCookieConfig().setSecure(callbackUrl.startsWith("https://"));
     }
 }

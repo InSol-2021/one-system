@@ -24,7 +24,8 @@ use PDO;
 class LocalUserStore
 {
     /**
-     * The two demo accounts seeded on first run. Keep these in sync with the
+     * The two demo accounts seeded on first run. Everybody can read these
+     * passwords, so remove them from any real app. Keep these in sync with the
      * README and the sample's structured output. Plaintext here is ONLY used to
      * generate the stored hash at seed time.
      */
@@ -39,10 +40,10 @@ class LocalUserStore
     {
         $path = $path ?: database_path('app.db');
 
-        // Make sure the parent directory exists and is writable.
+        // Make sure the parent directory exists. Only this app needs access.
         $dir = dirname($path);
         if (! is_dir($dir)) {
-            @mkdir($dir, 0777, true);
+            @mkdir($dir, 0700, true);
         }
 
         $this->pdo = new PDO('sqlite:' . $path);
@@ -104,6 +105,9 @@ class LocalUserStore
         $row = $stmt->fetch();
 
         if (! $row) {
+            // As slow as a wrong password. Otherwise the time tells who has an account.
+            Hash::make('nobody has this password');
+
             return null;
         }
 

@@ -39,11 +39,11 @@
                 <i class="fas fa-chevron-down text-[var(--color-faint)] text-xs group-open:rotate-180 transition-transform"></i>
             </summary>
             <div class="px-5 pb-4 text-sm text-[var(--color-muted)] leading-relaxed border-t border-[var(--color-line)] pt-4">
-                <p class="mb-2">Accounts are locked after five failed login attempts.</p>
+                <p class="mb-2">Five wrong passwords lock a user name.</p>
                 <ul class="space-y-1.5 ml-4 list-disc">
-                    <li>Wait 30 minutes for the automatic unlock.</li>
+                    <li>Wait until the lock ends: after 30 minutes, unless an administrator has set another time under <strong class="text-[var(--color-ink-2)]">Admin &rarr; Security settings</strong>.</li>
                     <li>Ask an admin to unlock manually from <strong class="text-[var(--color-ink-2)]">Admin panel &rarr; Users</strong>.</li>
-                    <li>The response includes <code class="os-code-inline">remaining_minutes</code> until the auto-unlock.</li>
+                    <li>The API's reply includes <code class="os-code-inline">remaining_minutes</code>.</li>
                 </ul>
             </div>
         </details>
@@ -54,11 +54,11 @@
                 <i class="fas fa-chevron-down text-[var(--color-faint)] text-xs group-open:rotate-180 transition-transform"></i>
             </summary>
             <div class="px-5 pb-4 text-sm text-[var(--color-muted)] leading-relaxed border-t border-[var(--color-line)] pt-4">
-                <p class="mb-2">SSO tokens are HS256 JWTs with a short lifetime. Premature expiry is usually clock skew between One System and your application.</p>
+                <p class="mb-2">A token has to be validated within five minutes, and works once. One System itself decides whether it is still valid, so the clock of your application does not matter.</p>
                 <ul class="space-y-1.5 ml-4 list-disc">
-                    <li>Sync both server clocks with NTP.</li>
-                    <li>Allow a small tolerance when reading the <code class="os-code-inline">exp</code> claim during validation.</li>
-                    <li>Confirm the same <code class="os-code-inline">JWT_SECRET</code> is configured on the server issuing and verifying the token.</li>
+                    <li>Validate the token at once in your callback route, and do not store it for later.</li>
+                    <li>If One System runs on several servers, they need the same <code class="os-code-inline">JWT_SECRET</code> and synchronized clocks.</li>
+                    <li>An administrator can change the lifetime with <code class="os-code-inline">SSO_TOKEN_TTL</code> (in seconds).</li>
                 </ul>
             </div>
         </details>
@@ -94,7 +94,7 @@
                     <li>Verify the One System base URL configured in your client.</li>
                     <li>Check firewall rules — the configured port must be open between your app and One System.</li>
                     <li>If using Docker, ensure the containers share a network.</li>
-                    <li>Test connectivity: <code class="os-code-inline">curl https://your-one-system.com/api/health</code></li>
+                    <li>Test connectivity: <code class="os-code-inline">curl https://your-one-system.com/health</code></li>
                 </ul>
             </div>
         </details>
@@ -121,9 +121,10 @@
             </summary>
             <div class="px-5 pb-4 text-sm text-[var(--color-muted)] leading-relaxed border-t border-[var(--color-line)] pt-4">
                 <ul class="space-y-1.5 ml-4 list-disc">
-                    <li>Add your client origin to the <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> environment variable on the server.</li>
+                    <li>If a page of your application calls One System from the browser, add its origin to <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> on the server. By default no other site is allowed.</li>
+                    <li>To sign somebody out, do not call the API: send the browser to <code class="os-code-inline">/auth/logout</code>.</li>
                     <li>Remember token validation is a server-to-server call — it should not run from the browser, so most CORS errors point to a misplaced validation request.</li>
-                    <li>Restart the server after changing environment variables.</li>
+                    <li>After a change in <code class="os-code-inline">.env</code>, start the container again: <code class="os-code-inline">docker compose -f docker-production.yml up -d</code></li>
                 </ul>
             </div>
         </details>
@@ -155,7 +156,7 @@
                 <i class="fas fa-chevron-down text-[var(--color-faint)] text-xs group-open:rotate-180 transition-transform"></i>
             </summary>
             <div class="px-5 pb-4 text-sm text-[var(--color-muted)] leading-relaxed border-t border-[var(--color-line)] pt-4">
-                <p class="mb-2">Recent security hardening ships new migrations (hashed client secrets, audit fields). Run them before serving traffic.</p>
+                <p class="mb-2">A new version can bring new migrations. Run them before serving traffic; the Docker image does that at every start.</p>
                 <div class="os-codeblock mt-3">
                     <div class="os-codeblock-head">
                         <span>terminal</span>
@@ -174,7 +175,7 @@ php artisan config:clear</code></pre>
             </summary>
             <div class="px-5 pb-4 text-sm text-[var(--color-muted)] leading-relaxed border-t border-[var(--color-line)] pt-4">
                 <ul class="space-y-1.5 ml-4 list-disc">
-                    <li>Set the <code class="os-code-inline">RECAPTCHAV3_SITEKEY</code> and <code class="os-code-inline">RECAPTCHAV3_SECRET</code> environment variables, then clear config cache.</li>
+                    <li>Set the <code class="os-code-inline">RECAPTCHAV3_SITEKEY</code> and <code class="os-code-inline">RECAPTCHAV3_SECRET</code> environment variables, then start the container again.</li>
                     <li>Confirm the registered reCAPTCHA domain matches the host serving the login page.</li>
                     <li>Check the server can reach Google's verification endpoint.</li>
                 </ul>
@@ -193,16 +194,7 @@ php artisan config:clear</code></pre>
                 <i class="fas fa-chevron-down text-[var(--color-faint)] text-xs group-open:rotate-180 transition-transform"></i>
             </summary>
             <div class="px-5 pb-4 text-sm text-[var(--color-muted)] leading-relaxed border-t border-[var(--color-line)] pt-4">
-                <p class="mb-2">Your application is exceeding the rate limit. Read the <code class="os-code-inline">Retry-After</code> response header and back off before retrying.</p>
-                <div class="os-codeblock mt-3">
-                    <div class="os-codeblock-head">
-                        <span>exponential backoff</span>
-                        <span>JS</span>
-                    </div>
-                    <pre><code>// Wait progressively longer between retries
-const delay = Math.pow(2, retryCount) * 1000;
-await new Promise(r => setTimeout(r, delay));</code></pre>
-                </div>
+                <p class="mb-2">Too many sign-ins or client secrets were wrong. <code class="os-code-inline">/api/login</code> names the seconds to wait in <code class="os-code-inline">retry_after</code>; the token endpoints accept requests again after a minute. Check the credentials first: requests with the right ones do not count.</p>
             </div>
         </details>
     </div>
@@ -216,14 +208,15 @@ await new Promise(r => setTimeout(r, delay));</code></pre>
             <span>terminal</span>
             <span>Bash</span>
         </div>
-        <pre><code># Check One System health
-curl https://your-one-system.com/api/health
+        <pre><code># Does the application answer? And does it reach its database?
+curl https://your-one-system.com/health
+curl https://your-one-system.com/health/database
 
 # Tail the application log
-tail -f storage/logs/laravel.log
+tail -f storage/logs/laravel-*.log
 
-# Clear caches after an env change
-php artisan cache:clear && php artisan config:clear
+# Use changed settings from .env
+docker compose -f docker-production.yml up -d
 
 # Inspect the database connection
 php artisan db:show</code></pre>
@@ -264,7 +257,7 @@ php artisan db:show</code></pre>
             <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">2.</span> <span><strong class="text-[var(--color-ink-2)]">Steps to reproduce</strong> — how to trigger the issue.</span></li>
             <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">3.</span> <span><strong class="text-[var(--color-ink-2)]">Error messages</strong> — full error text or HTTP status codes.</span></li>
             <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">4.</span> <span><strong class="text-[var(--color-ink-2)]">Environment</strong> — language and framework, SDK version, One System version.</span></li>
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">5.</span> <span><strong class="text-[var(--color-ink-2)]">Logs</strong> — relevant entries from <code class="os-code-inline">storage/logs/laravel.log</code> (server) or your application logs (client).</span></li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">5.</span> <span><strong class="text-[var(--color-ink-2)]">Logs</strong> — relevant entries from <code class="os-code-inline">storage/logs/laravel-*.log</code> (server), without passwords, secrets and tokens, or your application logs (client).</span></li>
         </ol>
     </div>
 </section>

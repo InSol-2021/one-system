@@ -9,7 +9,8 @@
     "README.md"
   ],
   "scripts": {
-    "build": "echo 'No build step needed \u2014 vanilla JS'"
+    "build": "echo 'No build step needed \u2014 vanilla JS'",
+    "test": "node --test test/*.test.js"
   },
   "keywords": [
     "cas",

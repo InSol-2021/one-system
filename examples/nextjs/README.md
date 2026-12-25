@@ -8,11 +8,13 @@ The smallest end-to-end Next.js (App Router) app demonstrating the
 2. **Handle the callback & validate the token** — the `/api/cas/callback` route
    handler validates the single-use JWT **server-to-server** via the package
    (`POST {CAS_SERVER_URL}/api/validate-token` using the `client_secret`) and
-   creates the app's own signed, HttpOnly session cookie.
+   creates the app's own encrypted, HttpOnly session cookie.
 3. **Show the authenticated user** — `/dashboard` (a Server Component) reads the
    session via `getCasSession()` and renders the user; the navbar shows the user
    via the client-side `useCasAuth()` hook.
-4. **Logout** — `/api/cas/logout` clears the session (and notifies CAS).
+4. **Logout** — `/api/cas/logout` clears the session of this app and tells CAS. The
+   session at One System goes on, so the next SSO login needs no password. To end
+   that session too, open `{CAS_PUBLIC_URL}/auth/logout` in the browser and confirm.
 
 It is **also a real app with its own local accounts**: in addition to CAS SSO
 you can sign in with a local username/password (stored in SQLite). See
@@ -29,12 +31,13 @@ backend is required.
 | ---- | ---- |
 | `src/app/layout.tsx` | Wraps the app in `<CasProvider>` (client auth state). |
 | `src/components/Navbar.tsx` | `useCasAuth()` + `<CasLoginButton>` — login/logout UI. |
-| `src/middleware.ts` | `createCasMiddleware()` — guards `/dashboard`, redirects to CAS. |
+| `src/proxy.ts` | `createCasMiddleware()` — guards `/dashboard`, redirects to CAS. |
 | `src/app/api/cas/callback/route.ts` | `createCallbackHandler()` — validates token, sets session. |
 | `src/app/api/cas/user/route.ts` | `createUserHandler()` — returns current user JSON. |
 | `src/app/api/cas/logout/route.ts` | `createLogoutHandler()` — clears session. |
 | `src/app/dashboard/page.tsx` | Protected Server Component using `getCasSession()`. |
 | `src/lib/db.ts` | Local SQLite user store (better-sqlite3): schema, scrypt hashing, demo-user seeding. |
+| `src/lib/guess-limit.ts` | Limit for wrong passwords. |
 | `src/app/login/page.tsx` | `/login` — local username/password form (posts to `/api/login`). |
 | `src/app/api/login/route.ts` | `/api/login` — browser form login **and** the CAS `client_validation` JSON contract. |
 
@@ -54,7 +57,7 @@ Flow:
 
 - **Browser login** — `GET /login` renders the form; `POST /api/login`
   (form-encoded) validates against SQLite and, on success, establishes the app's
-  **own** session — the *same* signed HttpOnly cookie the CAS flow uses (via
+  **own** session — the *same* encrypted HttpOnly cookie the CAS flow uses (via
   `setCasSession`) — then redirects to `/dashboard`. On failure it re-renders the
   form with an error. A locally-authenticated user is treated identically to a
   CAS user everywhere downstream (`/dashboard`, the navbar, logout).
@@ -65,6 +68,12 @@ Flow:
   `401 {"success": false}` for invalid — and **never** creates a browser session.
   The validation call is detected by the `client_validation` field and/or an
   `Accept: application/json` header.
+- **Limit for wrong passwords** — anybody can call `/api/login`, so the app counts
+  wrong passwords. After 10 for one account, or 100 from one address, both the form
+  and the credential check are refused (`429 {"success": false}` for CAS) until 15
+  minutes after the first of them. An unknown username gets the same answers, after
+  the same time, as an account that exists. So a stranger can block the local login
+  of an account for 15 minutes. The SSO login still works.
 
 ## Package install (published, from npm)
 
@@ -90,7 +99,7 @@ carry has been removed.
 
 ## Prerequisites
 
-- Node.js >= 18.17
+- Node.js >= 22
 - A running **One System CAS server** reachable at `CAS_SERVER_URL`.
 - This client app **registered** on the CAS server with:
   - `client_id` = the value you put in `CAS_CLIENT_ID` (sample uses `nextjs-sample`)
@@ -112,7 +121,7 @@ Environment variables (see `.env.example` for the full list):
 | `CAS_CLIENT_ID` | server | registered client id |
 | `CAS_CLIENT_SECRET` | server only | **never** sent to the browser |
 | `CAS_CALLBACK_URL` | server (middleware) | must equal the registered callback |
-| `CAS_COOKIE_SECRET` | server | optional; signs the session cookie (falls back to `CAS_CLIENT_SECRET`) |
+| `CAS_COOKIE_SECRET` | server | optional; encrypts the session cookie (falls back to `CAS_CLIENT_SECRET`) |
 | `NEXT_PUBLIC_CAS_SERVER_URL` | browser | builds the SSO login redirect |
 | `NEXT_PUBLIC_CAS_CLIENT_ID` | browser | builds the SSO login redirect |
 | `NEXT_PUBLIC_CAS_CALLBACK_URL` | browser | builds the SSO login redirect |
@@ -153,6 +162,10 @@ docker build -f examples/nextjs/Dockerfile -t cas-nextjs-sample .
 docker run --rm -p 9108:9108 --env-file examples/nextjs/.env.local cas-nextjs-sample
 # -> http://localhost:9108
 ```
+
+The image contains no cookie secret. If you do not pass `CAS_COOKIE_SECRET`, `start.mjs` makes a
+random one at each start and prints a warning; everybody is then signed out when the container
+restarts.
 
 ## Assigned port
 

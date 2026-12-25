@@ -57,7 +57,7 @@
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
                 <span>Node 18+</span>
                 <span>&middot;</span>
-                <span>Express / Koa</span>
+                <span>Express</span>
                 <span>&middot;</span>
                 <a href="{{ route('docs.nodejs') }}" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)] font-medium">View guide &rarr;</a>
                 <span>&middot;</span>
@@ -124,7 +124,11 @@
                 <span class="os-badge ml-auto">v2.0.0</span>
             </div>
             <div class="os-codeblock mb-3">
-                <pre><code>&lt;dependency&gt;io.github.insol-dev:cas-client:2.0.0&lt;/dependency&gt;</code></pre>
+                <pre><code>&lt;dependency&gt;
+    &lt;groupId&gt;io.github.insol-dev&lt;/groupId&gt;
+    &lt;artifactId&gt;cas-client&lt;/artifactId&gt;
+    &lt;version&gt;2.0.0&lt;/version&gt;
+&lt;/dependency&gt;</code></pre>
             </div>
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
                 <span>Java 17+</span>
@@ -153,8 +157,6 @@
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--color-muted)]">
                 <span>Browser / SPA</span>
                 <span>&middot;</span>
-                <span>CDN or npm</span>
-                <span>&middot;</span>
                 <a href="{{ route('docs.javascript') }}" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)] font-medium">View guide &rarr;</a>
                 <span>&middot;</span>
                 <a href="/downloads/javascript-cas-client.zip" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)] font-medium">Download .zip &darr;</a>
@@ -169,7 +171,7 @@
                     <h3 class="text-sm font-semibold text-[var(--color-ink)]">Angular SDK</h3>
                     <p class="text-xs text-[var(--color-faint)] font-mono">@cas-system/angular-cas-client</p>
                 </div>
-                <span class="os-badge ml-auto">v1.0.0</span>
+                <span class="os-badge ml-auto">v1.0.2</span>
             </div>
             <div class="os-codeblock mb-3">
                 <pre><code>npm install @cas-system/angular-cas-client</code></pre>
@@ -191,7 +193,7 @@
                     <h3 class="text-sm font-semibold text-[var(--color-ink)]">React SDK</h3>
                     <p class="text-xs text-[var(--color-faint)] font-mono">@cas-system/react-cas-client</p>
                 </div>
-                <span class="os-badge ml-auto">v1.0.0</span>
+                <span class="os-badge ml-auto">v1.0.1</span>
             </div>
             <div class="os-codeblock mb-3">
                 <pre><code>npm install @cas-system/react-cas-client</code></pre>
@@ -215,7 +217,7 @@
                     <h3 class="text-sm font-semibold text-[var(--color-ink)]">Next.js SDK</h3>
                     <p class="text-xs text-[var(--color-faint)] font-mono">@cas-system/nextjs-cas-client</p>
                 </div>
-                <span class="os-badge ml-auto">v1.0.0</span>
+                <span class="os-badge ml-auto">v1.0.1</span>
             </div>
             <div class="os-codeblock mb-3">
                 <pre><code>npm install @cas-system/nextjs-cas-client</code></pre>
@@ -289,7 +291,7 @@
 {{-- Compatibility matrix --}}
 <section class="border-t border-[var(--color-line)] pt-10">
     <h2 class="os-eyebrow text-[var(--color-muted)] mb-6">Compatibility matrix</h2>
-    <div class="os-card overflow-hidden">
+    <div class="os-card overflow-x-auto">
         <table class="w-full text-sm">
             <thead class="bg-[var(--color-surface-2)] border-b border-[var(--color-line)]">
                 <tr>
@@ -302,7 +304,7 @@
             <tbody class="divide-y divide-[var(--color-line)]">
                 <tr>
                     <td class="px-5 py-3 font-medium text-[var(--color-ink)]">Laravel</td>
-                    <td class="px-5 py-3 text-[var(--color-ink-2)]">PHP 8.1 / Laravel 10</td>
+                    <td class="px-5 py-3 text-[var(--color-ink-2)]">PHP 7.3 / Laravel 7</td>
                     <td class="px-5 py-3 text-[var(--color-muted)]">Composer</td>
                     <td class="px-5 py-3 text-[var(--color-muted)]">v2.0+</td>
                 </tr>
@@ -333,7 +335,7 @@
                 <tr>
                     <td class="px-5 py-3 font-medium text-[var(--color-ink)]">JavaScript</td>
                     <td class="px-5 py-3 text-[var(--color-ink-2)]">ES2020+</td>
-                    <td class="px-5 py-3 text-[var(--color-muted)]">CDN / npm</td>
+                    <td class="px-5 py-3 text-[var(--color-muted)]">npm</td>
                     <td class="px-5 py-3 text-[var(--color-muted)]">v2.0+</td>
                 </tr>
                 <tr>

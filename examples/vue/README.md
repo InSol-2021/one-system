@@ -15,7 +15,10 @@ The CAS SSO flow:
    Express backend that validates it server-to-server (with the `client_secret`).
 3. **Show the authenticated user** — the protected `/dashboard` route renders
    the validated user via `useCasAuth()` / `useCasUser()`.
-4. **Logout** — `useCasAuth().logout()` clears the app's own session.
+4. **Logout** — `useCasAuth().logout()` ends the session of this app. The session at One System stays
+   open: end it at `{CAS_PUBLIC_URL}/auth/logout`. Only if the origin of this app is in
+   `CORS_ALLOWED_ORIGINS` of One System, and both are on the same site (as with two ports of
+   `localhost`), the button ends it too.
 
 ## Local accounts (the app's own auth)
 
@@ -30,16 +33,21 @@ with hashed passwords (Node `scrypt`):
 
 - **`GET /login`** renders a small username/password form (`src/views/Login.vue`).
 - **`POST /login`** validates the credentials against SQLite. On success it
-  establishes the app's own server session (`express-session`, cookie `app.sid`)
-  and the SPA mirrors the user into the same browser session the SDK uses, so the
-  shared reactive auth state (nav bar, `<CasProtectedView>`, route guard) shows
-  "signed in" identically for local and CAS logins. Then it redirects to the
-  dashboard. On failure it re-renders the form with an error.
+  establishes the app's own server session (`express-session`, cookie
+  `app.sid`) under a new session id, and the SPA mirrors the user into the
+  same browser session the SDK uses, so the shared reactive auth state (nav
+  bar, `<CasProtectedView>`, route guard) shows "signed in" identically for
+  local and CAS logins. Then it redirects to the dashboard. On failure it
+  re-renders the form with an error.
 - The **same `POST /login`** route also serves the **CAS link-validation
   contract**: when the body contains `client_validation: true` (the CAS server
   posts `{ username, password, client_validation: true }`), it responds
   `200 { "success": true }` for valid credentials or `401 { "success": false }`
   for invalid ones, and does **not** create a browser session.
+- **Limit for wrong passwords** (`server/guess-limit.js`): after 10 for one account, or 100
+  from one address, `POST /login` answers `429` until 15 minutes after the first of them. If
+  this app runs behind a reverse proxy, set `TRUST_PROXY`. Otherwise all visitors have the
+  address of the proxy and share one count.
 - **Logout** clears both the local server session (`POST /api/auth/local-logout`)
   and the SDK's browser session.
 
@@ -55,6 +63,10 @@ The local-auth code lives in `server/db.js` (SQLite store + seeding) and the
 | `useCasUser()` composable (reactive roles) | `src/views/Dashboard.vue` |
 | `<CasProtectedView>` slot component | `src/views/Home.vue` |
 | `createCasAuthGuard()` router guard (`meta.requiresAuth`) | `src/main.js`, `src/router/index.js` |
+
+One System does not send roles. After a CAS login the dashboard shows none, unless
+`server/index.js` adds `roles` to the user. The local accounts get the role `local-user` from
+`server/db.js`.
 
 ## Architecture (why there is a backend)
 
@@ -76,7 +88,7 @@ prod) — no CORS, and it drops cleanly into the unified single-server deploymen
 
 ## Prerequisites
 
-- Node.js 20+ (uses the built-in `fetch`).
+- Node.js 22+ (uses the built-in `fetch`).
 - A running One System CAS server reachable at `CAS_BASE_URL`.
 - A client registered on the CAS server with:
   - **client_id**: `vue-sample-app` (or your own — set `CAS_CLIENT_ID`)
@@ -129,7 +141,8 @@ NODE_ENV=production npm start
 | `CAS_CLIENT_SECRET` | **Server-side only.** Used to call `/api/validate-token`. |
 | `CAS_CALLBACK_URL` | Registered callback URL (`…/auth/callback`). |
 | `APP_PORT` | Port for this app (default **9109**). |
-| `SESSION_SECRET` | Secret used to sign the local session cookie. |
+| `TRUST_PROXY` | Number of reverse proxies in front of this app (default **0**). They tell the app the visitor's address, and whether the visitor uses https. |
+| `SESSION_SECRET` | Secret used to sign the local session cookie. Without one, the app makes a random secret at each start and prints a warning. Set one if you run several instances or use a session store. |
 | `APP_DB_PATH` | Optional override for the SQLite file (default `./data/app.db`). |
 | `VITE_CAS_BASE_URL` / `VITE_CAS_CLIENT_ID` / `VITE_CAS_CALLBACK_URL` | Public values exposed to the SPA (no secret). |
 

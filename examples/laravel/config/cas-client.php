@@ -36,11 +36,10 @@ return [
     // Where the CAS server redirects after a successful login.
     'callback_url' => env('CAS_CALLBACK_URL', env('APP_URL').'/callback'),
 
-    // Security settings. This sample keeps signature validation OFF for
-    // simplicity; flip CAS_ENABLE_SIGNATURE_VALIDATION=true (and set
-    // CAS_SIGNATURE_SECRET) if your CAS server requires signed requests.
+    // Security settings. The CAS server ignores the two signature options: it
+    // checks no request signatures. Keep verify_ssl on.
     'enable_signature_validation' => env('CAS_ENABLE_SIGNATURE_VALIDATION', false),
-    'signature_secret' => env('CAS_SIGNATURE_SECRET', 'default-signature-secret'),
+    'signature_secret' => env('CAS_SIGNATURE_SECRET'),
     'verify_ssl' => env('CAS_VERIFY_SSL', true),
 
     'timeout' => env('CAS_TIMEOUT', 30),
@@ -54,9 +53,11 @@ return [
         'user_dashboard' => env('CAS_USER_DASHBOARD', '/'),
     ],
 
+    // This sample is DB-free and stores the CAS user only in the session, so it
+    // neither uses nor creates local User records.
+    'local_login' => env('CAS_LOCAL_LOGIN', false),
+
     'user' => [
-        // This sample is DB-free and stores the CAS user only in the session,
-        // so we do NOT create local User records.
         'create_local_users' => env('CAS_CREATE_LOCAL_USERS', false),
         'model' => env('CAS_USER_MODEL', App\Models\User::class),
         'defaults' => [
@@ -64,10 +65,12 @@ return [
         ],
     ],
 
+    // Only for API clients that send the same bearer token more than once.
     'cache' => [
-        'enabled' => env('CAS_CACHE_ENABLED', true),
+        'enabled' => env('CAS_CACHE_ENABLED', false),
         'ttl' => env('CAS_CACHE_TTL', 3600),
         'prefix' => 'cas_',
+        'max_entries' => 1000,
     ],
 
     'logging' => [

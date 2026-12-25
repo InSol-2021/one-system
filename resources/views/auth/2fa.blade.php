@@ -38,9 +38,9 @@
 
                 <div>
                     <label for="code" class="os-label">Verification code</label>
-                    <input id="code" name="code" type="text" required maxlength="8" autofocus
-                           class="os-input text-center tracking-[0.5em] font-mono"
-                           placeholder="000000" autocomplete="off" inputmode="numeric">
+                    <input id="code" name="code" type="text" required maxlength="20" autofocus
+                           class="os-input text-center tracking-[0.3em] font-mono"
+                           placeholder="000000" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false">
                 </div>
 
                 <button type="submit" class="os-btn os-btn-primary os-btn-block os-btn-lg">

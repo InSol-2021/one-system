@@ -60,7 +60,7 @@ class DashboardComponent extends Component
                 ->where('created_at', '>=', now()->subDay())
                 ->count();
 
-            $ssoTokens24h = AuditLog::where('event_type', 'sso_token_generated')
+            $ssoTokens24h = AuditLog::where('event_type', 'sso_login')
                 ->where('created_at', '>=', now()->subDay())
                 ->count();
 
@@ -118,7 +118,7 @@ class DashboardComponent extends Component
 
             // One grouped query instead of two queries per day.
             $counts = AuditLog::query()
-                ->whereIn('event_type', ['login', 'sso_token_generated'])
+                ->whereIn('event_type', ['login', 'sso_login'])
                 ->where('created_at', '>=', $from)
                 ->selectRaw('DATE(created_at) as day, event_type, success, COUNT(*) as total')
                 ->groupBy('day', 'event_type', 'success')
@@ -136,7 +136,7 @@ class DashboardComponent extends Component
                     'label' => $date->format('M d'),
                     'logins' => (int) $logins->sum('total'),
                     'failed_logins' => (int) $logins->filter(fn ($row) => ! $row->success)->sum('total'),
-                    'sso_tokens' => (int) $forDay->where('event_type', 'sso_token_generated')->sum('total'),
+                    'sso_tokens' => (int) $forDay->where('event_type', 'sso_login')->sum('total'),
                 ];
             }
 

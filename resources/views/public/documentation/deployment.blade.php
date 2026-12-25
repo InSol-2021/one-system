@@ -1,7 +1,7 @@
 @extends('public.documentation.layout')
 
 @section('title', 'Deployment guide — One System SSO')
-@section('description', 'Deploy One System SSO to production with Docker, Kubernetes, or traditional hosting.')
+@section('description', 'Run One System SSO on a Linux server with Docker.')
 
 @section('content')
 <div class="os-container !px-0 !max-w-none">
@@ -10,233 +10,144 @@
 <section class="border-b border-[var(--color-line)] pb-10 mb-12">
     <p class="os-eyebrow mb-3">Advanced topics</p>
     <h1 class="text-4xl font-semibold text-[var(--color-ink)] tracking-tight leading-tight mb-4">Deployment guide</h1>
-    <p class="text-lg text-[var(--color-muted)] leading-relaxed">Production-ready deployment configurations for One System SSO.</p>
+    <p class="text-lg text-[var(--color-muted)] leading-relaxed">Run One System on your own server with Docker. The complete guide, with backups and solutions to common problems, is <a href="https://github.com/InSol-2021/one-system/blob/master/DEPLOYMENT.md" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">DEPLOYMENT.md</a>.</p>
 </section>
 
-{{-- Requirements --}}
 <section class="mb-12" id="requirements">
-    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">System requirements</h2>
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">What you need</h2>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div class="os-card os-card-pad">
             <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Server</h3>
             <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
-                <li class="flex items-center gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs"></i>PHP 8.3+ with Laravel 11</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs"></i>PostgreSQL 14+</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs"></i>Redis 7+ for cache and sessions</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs"></i>Nginx web server</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs"></i>Node.js 20+ for asset compilation</li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>Linux with Docker and its Compose plugin</span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>A domain name that points to the server</span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>2 GB of memory and 20 GB of disk space as a starting point</span></li>
             </ul>
         </div>
         <div class="os-card os-card-pad">
-            <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Minimum resources</h3>
+            <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Services</h3>
             <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
-                <li class="flex items-center gap-2.5"><i class="fas fa-memory text-[var(--color-muted)] text-xs"></i>2 GB RAM</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-microchip text-[var(--color-muted)] text-xs"></i>2 vCPU cores</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-hdd text-[var(--color-muted)] text-xs"></i>20 GB SSD storage</li>
-                <li class="flex items-center gap-2.5"><i class="fas fa-network-wired text-[var(--color-muted)] text-xs"></i>SSL/TLS certificate</li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>A PostgreSQL database, and a user that owns it</span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>A mail server (SMTP) for password resets and address changes</span></li>
             </ul>
         </div>
     </div>
 </section>
 
-{{-- Docker --}}
-<section class="mb-12" id="docker">
-    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">Docker deployment</h2>
-    <p class="text-sm text-[var(--color-muted)] mb-4">The project includes a multi-service Docker Compose configuration for development and a production overlay.</p>
-
+<section class="mb-12" id="settings">
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">1. Settings</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">Copy <code class="os-code-inline">.env.example</code> to <code class="os-code-inline">.env</code>. It explains the settings. Put values that contain a blank, <code class="os-code-inline">#</code> or <code class="os-code-inline">$</code> in single quotes. Fill in at least these:</p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head">
-            <span><i class="fab fa-docker mr-1.5"></i>docker-compose.yml</span>
-            <span>YAML</span>
+            <span>.env</span>
+            <span>env</span>
         </div>
-        <pre><code>version: '3.8'
-services:
-  app:
-    build:
-      context: ./docker/nginx
-    ports:
-      - "80:80"
-    depends_on:
-      - php
-      - redis
+        <pre><code>APP_URL=https://sso.example.com
+APP_KEY=              <span class="text-[#94a3b8]"># echo "base64:$(openssl rand -base64 32)"</span>
+JWT_SECRET=           <span class="text-[#94a3b8]"># openssl rand -hex 48</span>
+FORCE_HTTPS=true
 
-  php:
-    build:
-      context: ./docker/php
-    volumes:
-      - .:/var/www/html:delegated
-    env_file:
-      - .env
+DB_HOST=your_db_host
+DB_DATABASE=one_system
+DB_USERNAME=your_db_user
+DB_PASSWORD=your_db_password
 
-  redis:
-    image: redis:7-alpine
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+<span class="text-[#94a3b8]"># Only if the database is on another server</span>
+DB_SSLMODE=verify-full
+DB_SSL_ROOT_CERT=/certs/ca.crt
 
-volumes:
-  redis_data:</code></pre>
+<span class="text-[#94a3b8]"># Only for the included certificate from Let's Encrypt, see step 2</span>
+DOMAIN=sso.example.com</code></pre>
     </div>
+    <div class="os-alert os-alert-warning mb-6">
+        <i class="fas fa-triangle-exclamation mt-0.5"></i>
+        <div>Keep a copy of <code class="os-code-inline">APP_KEY</code> in a safe place, but not with the backups. Without it, nobody can read the two-factor secrets in the database.</div>
+    </div>
+    <p class="text-sm text-[var(--color-ink-2)] mt-4"><code class="os-code-inline">verify-full</code> makes sure that One System talks to the right database server. It needs the certificate of the authority (CA) that signed the server's certificate: save it as <code class="os-code-inline">docker/certs/ca.crt</code>. Without that file, use <code class="os-code-inline">DB_SSLMODE=require</code>: the connection is then encrypted, but the server is not checked.</p>
+</section>
 
+<section class="mb-12" id="docker">
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">2. Start</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">One container runs nginx, PHP, the queue worker and the scheduler. At every start it also updates the database tables.</p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head">
-            <span>terminal · build &amp; run</span>
+            <span>terminal · with a certificate from Let's Encrypt</span>
             <span>bash</span>
         </div>
-        <pre><code># Build and start all services
-docker-compose up -d --build
-
-# Generate the application key
-docker-compose exec php php artisan key:generate
-
-# Run migrations and seed the database
-docker-compose exec php php artisan migrate --seed
-
-# Build frontend assets
-docker-compose run --rm node npm install &amp;&amp; npm run build</code></pre>
+        <pre><code>docker compose -f docker-production.yml --profile https up -d --build</code></pre>
     </div>
-
+    <div class="os-codeblock mb-6">
+        <div class="os-codeblock-head">
+            <span>terminal · behind your own HTTPS proxy, on 127.0.0.1:8000</span>
+            <span>bash</span>
+        </div>
+        <pre><code>docker compose -f docker-production.yml up -d --build</code></pre>
+    </div>
     <div class="os-alert mb-6">
         <i class="fas fa-circle-info text-[var(--color-accent)] mt-0.5"></i>
         <div>
-            <strong>Production overlay</strong> — use <code class="os-code-inline">docker-production.yml</code> for production. It adds Prometheus monitoring, Grafana dashboards, Fluentd logging, and queue workers with resource limits.
+            <p class="mb-2"><strong>The first way</strong> needs a domain with an IPv4 address (A record) that leads to this server and no IPv6 address (AAAA record), and the free ports 80 and 443.</p>
+            <p class="mb-2"><strong>Your own proxy</strong> has to send <code class="os-code-inline">X-Forwarded-For</code> with the visitor's address and <code class="os-code-inline">X-Forwarded-Proto</code>. If it runs on this server, leave <code class="os-code-inline">TRUSTED_PROXIES</code> empty.</p>
+            <p>If it runs on another computer, name its address in <code class="os-code-inline">TRUSTED_PROXIES</code>, and set <code class="os-code-inline">HTTP_BIND</code> to an address of this server that only the proxy can reach. Never trust <code class="os-code-inline">*</code> or a whole network: everybody there could pretend to have another address.</p>
         </div>
     </div>
 </section>
 
-{{-- Kubernetes --}}
-<section class="mb-12" id="kubernetes">
-    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">Kubernetes deployment</h2>
-    <p class="text-sm text-[var(--color-muted)] mb-4">Deploy One System on Kubernetes using the standalone Dockerfile, which bundles PHP-FPM, Nginx, and Supervisor into a single image.</p>
-
+<section class="mb-12" id="administrator">
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">3. First administrator</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">This creates the account <strong>admin</strong> and prints its random password once. It does nothing if there already is an administrator.</p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head">
-            <span>k8s/deployment.yaml</span>
-            <span>YAML</span>
-        </div>
-        <pre><code>apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: one-system-sso
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: one-system-sso
-  template:
-    metadata:
-      labels:
-        app: one-system-sso
-    spec:
-      containers:
-        - name: one-system-sso
-          image: your-registry/one-system-sso:latest
-          ports:
-            - containerPort: 80
-          envFrom:
-            - secretRef:
-                name: one-system-sso-secrets
-          resources:
-            requests:
-              cpu: "500m"
-              memory: "512Mi"
-            limits:
-              cpu: "1000m"
-              memory: "1Gi"
-          livenessProbe:
-            httpGet:
-              path: /health
-              port: 80
-            initialDelaySeconds: 10
-            periodSeconds: 30</code></pre>
-    </div>
-
-    <div class="os-codeblock">
-        <div class="os-codeblock-head">
-            <span>terminal · build &amp; deploy</span>
+            <span>terminal</span>
             <span>bash</span>
         </div>
-        <pre><code># Build the production image (uses the root Dockerfile)
-docker build -t your-registry/one-system-sso:latest .
-
-# Push to registry
-docker push your-registry/one-system-sso:latest
-
-# Deploy to the cluster
-kubectl apply -f k8s/deployment.yaml</code></pre>
+        <pre><code>docker compose -f docker-production.yml exec -u www one-system php artisan db:seed --force</code></pre>
     </div>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">Sign in, set your own email address and password, and switch on two-factor authentication.</p>
 </section>
 
-{{-- Environment --}}
-<section class="mb-12" id="environment">
-    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">Environment configuration</h2>
-    <p class="text-sm text-[var(--color-muted)] mb-4">Set secrets through the environment — never commit them to source control. <code class="os-code-inline">JWT_SECRET</code> signs SSO tokens, <code class="os-code-inline">RECAPTCHAV3_*</code> configures reCAPTCHA, and <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> restricts which client domains may call the API.</p>
-    <div class="os-codeblock">
+<section class="mb-12" id="check">
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">4. Check</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">The security check looks for unsafe settings, published passwords, old secrets, and client servers that the IP whitelist would refuse. It changes nothing.</p>
+    <div class="os-codeblock mb-6">
         <div class="os-codeblock-head">
-            <span>.env · production</span>
-            <span>env</span>
+            <span>terminal</span>
+            <span>bash</span>
         </div>
-        <pre><code>APP_NAME="One System"
-APP_ENV=production
-APP_DEBUG=false
-APP_URL=https://sso.yourdomain.com
-
-DB_CONNECTION=pgsql
-DB_HOST=your_db_host
-DB_DATABASE=one_system
-DB_USERNAME=one_system_user
-DB_PASSWORD=your_secure_password
-
-SESSION_DRIVER=redis
-CACHE_STORE=redis
-QUEUE_CONNECTION=redis
-
-REDIS_HOST=your_redis_host
-REDIS_PASSWORD=your_redis_password
-
-# SSO token signing (HS256)
-JWT_SECRET=your_long_random_jwt_secret
-
-# Restrict cross-origin API access to registered client domains
-CORS_ALLOWED_ORIGINS=https://app.yourdomain.com,https://portal.yourdomain.com
-
-# reCAPTCHA v3
-RECAPTCHAV3_SITEKEY=your_recaptcha_site_key
-RECAPTCHAV3_SECRET=your_recaptcha_secret</code></pre>
+        <pre><code>docker compose -f docker-production.yml exec -u www one-system php artisan cas:security-check</code></pre>
     </div>
 </section>
 
-{{-- Production checklist --}}
-<section class="border-t border-[var(--color-line)] pt-10">
-    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">Production checklist</h2>
-    <div class="space-y-2">
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Set <code class="os-code-inline">APP_DEBUG=false</code></span>
+<section class="border-t border-[var(--color-line)] pt-10" id="operation">
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">In operation</h2>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="os-card os-card-pad">
+            <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Monitoring</h3>
+            <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span><code class="os-code-inline">/health</code> answers if the application runs</span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span><code class="os-code-inline">/health/database</code> answers if it also reaches the database. Let a monitoring service watch this address</span></li>
+            </ul>
         </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Serve over HTTPS with a valid SSL/TLS certificate</span>
+        <div class="os-card os-card-pad">
+            <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Backups</h3>
+            <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span><code class="os-code-inline">scripts/backup-database.sh</code> writes an encrypted copy of the database</span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>Run it every day, copy the files to another place, and test a restore from time to time</span></li>
+            </ul>
         </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Set a strong <code class="os-code-inline">JWT_SECRET</code> and strong database / Redis passwords</span>
+        <div class="os-card os-card-pad">
+            <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Updates</h3>
+            <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>Read the <a href="{{ route('docs.changelog') }}" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">changelog</a> and make a backup</span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span><code class="os-code-inline">git pull</code>, start again as in step 2, and repeat the check</span></li>
+            </ul>
         </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Configure <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> for your registered client domains</span>
-        </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Set <code class="os-code-inline">RECAPTCHAV3_*</code> keys for the production domain</span>
-        </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Run the latest migrations (<code class="os-code-inline">php artisan migrate --force</code>) so admin/user auth guards are applied</span>
-        </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Run <code class="os-code-inline">php artisan config:cache</code> and <code class="os-code-inline">php artisan route:cache</code></span>
-        </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Set up automated database backups</span>
-        </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Enable application logging with daily rotation</span>
-        </div>
-        <div class="os-card flex items-center gap-3 p-3 text-sm">
-            <i class="fas fa-check-square text-[var(--color-accent)]"></i><span class="text-[var(--color-ink-2)]">Whitelist server IPs for service-to-service token issuance</span>
+        <div class="os-card os-card-pad">
+            <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3">Security</h3>
+            <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>Follow the <a href="{{ route('docs.security-guide') }}" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">security guide</a></span></li>
+                <li class="flex items-start gap-2.5"><i class="fas fa-check text-[var(--color-accent)] text-xs mt-1"></i><span>Limit token requests to your client servers with the IP whitelist</span></li>
+            </ul>
         </div>
     </div>
 </section>

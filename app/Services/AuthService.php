@@ -4,26 +4,45 @@ namespace App\Services;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Support\SignInLimits;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 
 class AuthService
 {
-    public function login($loginInput, $password, $request, bool $remember = false)
+    /** Session key of a sign-in that still needs the two-factor code. */
+    public const PENDING_2FA = 'pending_2fa';
+
+    private const PENDING_2FA_MINUTES = 10;
+
+    public function login($loginInput, #[\SensitiveParameter] $password, $request, bool $remember = false)
     {
         $loginInput = trim((string) $loginInput);
+        $limits = new SignInLimits($loginInput, $request);
+
+        if ($refusal = $limits->take()) {
+            return $refusal;
+        }
+
         $user = $this->findActiveUser($loginInput);
 
-        if ($user && $this->verifyPassword($password, $user->password)) {
-            // Check for 2FA
-            if ($user->two_factor_enabled && $user->two_factor_secret) {
-                session([
-                    'temp_user_id' => $user->id,
-                    'temp_username' => $user->username,
-                    'temp_role' => $user->role,
-                    'temp_remember' => $remember,
-                    '2fa_required' => true
+        if (! $user) {
+            // Hash anyway: an instant reply would tell that the account does
+            // not exist.
+            Hash::make($password);
+        }
+
+        if ($user && $this->passwordMatches($user, $password)) {
+            $limits->succeeded();
+
+            if ($user->usesTwoFactor()) {
+                session()->put(self::PENDING_2FA, [
+                    'user_id' => $user->id,
+                    'password' => $this->fingerprint($user),
+                    'remember' => $remember,
+                    'expires_at' => now()->addMinutes(self::PENDING_2FA_MINUTES)->timestamp,
                 ]);
 
                 return ['status' => '2fa_required'];
@@ -41,44 +60,66 @@ class AuthService
             'event_type' => 'login',
             'action' => 'user_login_failed',
             'description' => 'Failed sign-in attempt',
-            'details' => ['login' => mb_substr(mb_strtolower($loginInput), 0, 255)],
+            'details' => ['login' => $limits->nameForLog()],
             'success' => false,
             'ip_address' => $request->ip(),
             'user_agent' => $request->userAgent(),
         ]);
 
+        $limits->failed();
+
         return ['status' => 'failed'];
     }
 
-    /**
-     * Resolve an active user by username or email.
-     *
-     * An exact match wins; otherwise fall back to a case-insensitive match so
-     * "User" and "user" (or a mixed-case email) resolve to the same account.
-     * The is_active filter applies to every branch.
-     */
-    public function findActiveUser(string $loginInput): ?User
+    /** The user whose password was right a moment ago and who still has to enter a code. */
+    public function pendingUser(): ?User
     {
-        if ($loginInput === '') {
+        $pending = session(self::PENDING_2FA);
+
+        if (! $pending || $pending['expires_at'] < now()->timestamp) {
             return null;
         }
 
+        $user = User::active()->where('two_factor_enabled', true)->find($pending['user_id']);
+
+        // The old password no longer counts when it was changed in the meantime.
+        return $user && hash_equals($this->fingerprint($user), $pending['password'] ?? '') ? $user : null;
+    }
+
+    /**
+     * Sessions and "Remember me" cookies carry a fingerprint of the stored password,
+     * see AuthenticateSession. The same password stored again has another one: that
+     * ends all of them except this session.
+     */
+    public function signOutOtherDevices(User $user, #[\SensitiveParameter] string $password): void
+    {
+        $user->update(['password' => $password]);
+        $this->renewSession();
+    }
+
+    /** Give this session a new ID, so that a copied cookie of it no longer works. */
+    public function renewSession(): void
+    {
+        session()->migrate(true);
+    }
+
+    private function fingerprint(User $user): string
+    {
+        return Auth::hashPasswordForCookie($user->getAuthPassword());
+    }
+
+    /**
+     * Find an active user by username or email address in any spelling. Earlier
+     * versions allowed accounts that differ only in capitals: for those, only the
+     * exact spelling counts.
+     */
+    public function findActiveUser(string $loginInput): ?User
+    {
         $column = filter_var($loginInput, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
+        $users = User::active()->named($loginInput)->get();
 
-        $user = User::where('is_active', true)->where($column, $loginInput)->first();
-
-        if (! $user) {
-            $lower = mb_strtolower($loginInput);
-            $user = User::where('is_active', true)
-                ->where(function ($query) use ($lower) {
-                    $query->whereRaw('LOWER(email) = ?', [$lower])
-                        ->orWhereRaw('LOWER(username) = ?', [$lower]);
-                })
-                ->orderBy('id')
-                ->first();
-        }
-
-        return $user;
+        return $users->first(fn (User $user) => $user->{$column} === $loginInput)
+            ?? ($users->containsOneItem() ? $users->first() : null);
     }
 
     public function completeLogin(User $user, $request, bool $remember = false)
@@ -95,7 +136,12 @@ class AuthService
 
         Auth::login($user, $remember && $this->supportsRememberMe());
 
-        session(['user_id' => $user->id, 'username' => $user->username, 'role' => $user->role]);
+        session([
+            'user_id' => $user->id,
+            'username' => $user->username,
+            'role' => $user->role,
+            'signed_in_at' => now()->getTimestamp(),
+        ]);
 
         AuditLog::record([
             'user_id' => $user->id,
@@ -109,49 +155,88 @@ class AuthService
         ]);
     }
 
-    public function register(array $data, $request)
+    /**
+     * Create an account that somebody asked for themselves. It stays switched
+     * off until an administrator approves it: client applications trust the
+     * email address of every active account, and nobody has checked this one.
+     *
+     * When the address is already known, nothing is created and its owner is told.
+     * The visitor is not: anybody could find out that way who has an account.
+     *
+     * @param  array{username: string, email: string, password: string, first_name?: string|null, last_name?: string|null}  $data
+     */
+    public function register(#[\SensitiveParameter] array $data): void
     {
+        $email = mb_strtolower($data['email']);
+        // In both cases, because it takes long.
+        $password = Hash::make($data['password']);
+
+        if ($owner = User::named($email)->first()) {
+            $this->tellOwnerAboutRegistration($owner);
+
+            return;
+        }
+
         $user = User::create([
             'username' => $data['username'],
-            'email' => $data['email'],
-            'password' => Hash::make($data['password']),
+            'email' => $email,
+            'password' => $password,
             'role' => 'user',
-            'first_name' => $data['first_name'] ?? '',
-            'last_name' => $data['last_name'] ?? '',
-            'is_active' => true,
+            'first_name' => $data['first_name'] ?? null,
+            'last_name' => $data['last_name'] ?? null,
+            'is_active' => false,
         ]);
 
-        // Prevent session fixation on the new authenticated session.
-        $request->session()->regenerate();
-        $request->session()->regenerateToken();
-
-        Auth::login($user);
-
-        session(['user_id' => $user->id, 'username' => $user->username, 'role' => $user->role]);
-
-        AuditLog::create([
+        AuditLog::record([
             'user_id' => $user->id,
             'event_type' => 'register',
             'action' => 'user_registration',
-            'description' => "New user {$user->username} registered",
-            'details' => ['ip' => $request->ip()],
+            'description' => "New user {$user->username} registered and waits for approval",
             'success' => true,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
+        ]);
+    }
+
+    /** Once a day at most: strangers can repeat this as often as they like. */
+    private function tellOwnerAboutRegistration(User $owner): void
+    {
+        if (! Cache::add("registration-with-known-address:{$owner->id}", true, now()->addDay())) {
+            return;
+        }
+
+        AuditLog::record([
+            'user_id' => $owner->id,
+            'event_type' => 'register',
+            'action' => 'registration_with_known_address',
+            'description' => "Somebody asked for a new account with the address of {$owner->username}",
+            'success' => false,
         ]);
 
-        return $user;
+        // After the reply: the time it takes must not tell anything either.
+        defer(fn () => rescue(fn () => app(SystemMailer::class)->send($owner->email, $owner->username, 'You already have an account', [
+            "Somebody asked for a new account with your address. You already have one: \"{$owner->username}\".",
+            'If that was you, sign in with it, or ask for a new password on the sign-in page. If it does not work, contact your administrator.',
+            'If that was not you, ignore this message: nothing has changed.',
+        ])));
     }
 
     public function logout($request)
     {
-        $userId = auth()->id() ?? session('user_id');
-        if ($userId) {
-            $this->logAuditEvent($userId, 'logout', ['ip' => $request->ip()]);
+        if (Auth::check()) {
+            AuditLog::record([
+                'user_id' => Auth::id(),
+                'event_type' => 'logout',
+                'action' => 'logout',
+                'description' => 'Logout event',
+                'success' => true,
+            ]);
         }
 
         Auth::logout();
-        session()->flush();
+
+        if ($request->hasSession()) {
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+        }
     }
 
     private function supportsRememberMe(): bool
@@ -161,37 +246,34 @@ class AuthService
         return $supported ??= \Illuminate\Support\Facades\Schema::hasColumn('cas_user.users', 'remember_token');
     }
 
-    private function verifyPassword($password, $hash)
+    public function passwordMatches(User $user, #[\SensitiveParameter] string $password): bool
     {
-        if (preg_match('/^\$2[ayb]\$/', $hash)) {
-            return Hash::check($password, $hash);
+        $hash = $user->password;
+
+        if (preg_match('/^\$2[aby]\$/', $hash)) {
+            // Other programs write $2a$ or $2b$ for what PHP calls $2y$.
+            return Hash::check($password, substr_replace($hash, '$2y$', 0, 4));
         }
 
         return $this->verifyScryptPassword($password, $hash);
     }
 
-    private function verifyScryptPassword($password, $hash)
+    private function verifyScryptPassword(#[\SensitiveParameter] $password, $hash)
     {
         $parts = explode('.', $hash);
-        if (count($parts) !== 2) {
-            return false;
-        }
 
-        if (!ctype_xdigit($parts[0])) {
+        // PHP needs an extension for scrypt. Without it, nobody can sign in with
+        // such a hash and the user has to ask for a new password.
+        if (count($parts) !== 2 || ! ctype_xdigit($parts[0]) || ! function_exists('scrypt')) {
+            Log::warning('A stored password has a format that this server cannot check.');
+            // As in login(): an instant reply would tell that the account exists.
+            Hash::make($password);
+
             return false;
         }
 
         $storedHash = hex2bin($parts[0]);
         $salt = $parts[1];
-
-        // PHP does not ship a global scrypt() function and the project does not
-        // polyfill one. Guard against a missing implementation so a legacy
-        // (non-bcrypt) hash cannot fatal the login request — fail closed by
-        // treating verification as invalid.
-        if (!function_exists('scrypt')) {
-            Log::warning('Legacy scrypt password verification attempted but scrypt() is unavailable.');
-            return false;
-        }
 
         try {
             $hashedPassword = scrypt($password, $salt, 65536, 8, 1, 64);
@@ -201,20 +283,5 @@ class AuthService
         }
 
         return hash_equals($storedHash, $hashedPassword);
-    }
-
-    private function logAuditEvent($userId, $action, $details, $clientSystemId = null)
-    {
-        AuditLog::create([
-            'user_id' => $userId,
-            'client_system_id' => $clientSystemId,
-            'event_type' => $action,
-            'action' => $action,
-            'description' => ucfirst($action) . ' event',
-            'details' => $details,
-            'ip_address' => request()->ip(),
-            'user_agent' => request()->userAgent(),
-            'success' => true,
-        ]);
     }
 }

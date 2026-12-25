@@ -103,7 +103,7 @@
                                         </div>
                                         <div class="mt-4">
                                             <label class="os-label">Callback URL</label>
-                                            <input type="url" wire:model="editCallbackUrl" required maxlength="2048" class="os-input">
+                                            <input type="url" wire:model="editCallbackUrl" required maxlength="255" class="os-input">
                                             <p class="mt-1 text-xs text-[var(--color-muted)]">Use HTTPS for production callbacks.</p>
                                             @error('editCallbackUrl') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                                         </div>
@@ -145,9 +145,9 @@
                                             <p class="break-all text-sm text-[var(--color-ink-2)]">{{ $system['callback_url'] }}</p>
                                         </div>
                                         <div>
-                                            <label class="os-label">Last accessed</label>
+                                            <label class="os-label">Last sign-in</label>
                                             <p class="text-sm text-[var(--color-ink-2)]">
-                                                {{ $system['last_accessed'] ? \Carbon\Carbon::parse($system['last_accessed'])->diffForHumans() : 'Never' }}
+                                                {{ $system['last_accessed'] ? \Carbon\Carbon::parse($system['last_accessed'])->diffForHumans() : 'None on record' }}
                                             </p>
                                         </div>
                                     </div>
@@ -243,7 +243,7 @@
                         </div>
                         <div>
                             <label class="os-label" for="create-callback">Callback URL</label>
-                            <input id="create-callback" type="url" wire:model="callback_url" required maxlength="2048" class="os-input" placeholder="https://portal.example.com/cas/callback">
+                            <input id="create-callback" type="url" wire:model="callback_url" required maxlength="255" class="os-input" placeholder="https://portal.example.com/cas/callback">
                             <p class="mt-1 text-xs text-[var(--color-muted)]">Use HTTPS for production. Plain HTTP is flagged as insecure.</p>
                             @error('callback_url') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
@@ -268,7 +268,7 @@
                     <div class="mx-auto os-icon-tile">
                         <i class="fa-solid fa-check"></i>
                     </div>
-                    <h3 class="mt-4 text-xl font-semibold text-[var(--color-ink)]">{{ $createdSystemName }} created successfully</h3>
+                    <h3 class="mt-4 text-xl font-semibold text-[var(--color-ink)]">Credentials of {{ $createdSystemName }}</h3>
                     <p class="mt-2 text-sm font-medium text-[var(--color-danger)]">These credentials will only be shown once. Copy them now.</p>
                 </div>
 
@@ -279,7 +279,7 @@
                         <div class="flex items-center gap-2">
                             <input type="text" value="{{ $newCredentials['client_id'] }}" readonly
                                    class="os-input flex-1 bg-[var(--color-surface-2)] font-mono">
-                            <button type="button" data-copy-value="{{ $newCredentials['client_id'] }}" data-copy-label="Client ID" onclick="window.osCopyCredential(this)"
+                            <button type="button" data-copy-value="{{ $newCredentials['client_id'] }}" data-copy-label="Client ID" x-on:click="window.osCopyCredential($el)"
                                     class="os-btn os-btn-secondary" aria-label="Copy Client ID">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
@@ -292,21 +292,8 @@
                         <div class="flex items-center gap-2">
                             <input type="text" value="{{ $newCredentials['client_secret'] }}" readonly
                                    class="os-input flex-1 bg-[var(--color-surface-2)] font-mono">
-                            <button type="button" data-copy-value="{{ $newCredentials['client_secret'] }}" data-copy-label="Client Secret" onclick="window.osCopyCredential(this)"
+                            <button type="button" data-copy-value="{{ $newCredentials['client_secret'] }}" data-copy-label="Client Secret" x-on:click="window.osCopyCredential($el)"
                                     class="os-btn os-btn-secondary" aria-label="Copy Client Secret">
-                                <i class="fa-regular fa-copy"></i>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Webhook Secret -->
-                    <div>
-                        <label class="os-label">Webhook Secret</label>
-                        <div class="flex items-center gap-2">
-                            <input type="text" value="{{ $newCredentials['webhook_secret'] }}" readonly
-                                   class="os-input flex-1 bg-[var(--color-surface-2)] font-mono">
-                            <button type="button" data-copy-value="{{ $newCredentials['webhook_secret'] }}" data-copy-label="Webhook Secret" onclick="window.osCopyCredential(this)"
-                                    class="os-btn os-btn-secondary" aria-label="Copy Webhook Secret">
                                 <i class="fa-regular fa-copy"></i>
                             </button>
                         </div>
@@ -444,10 +431,6 @@
         }
         $wire.showMessage(`${label} copied to clipboard`, 'success');
     };
-
-    $wire.on('show-message', (event) => {
-        $wire.showMessage(event.message, event.type);
-    });
 
     $wire.on('hide-message', () => {
         setTimeout(() => {

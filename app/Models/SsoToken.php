@@ -2,12 +2,13 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\ExpiresByAge;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
 class SsoToken extends Model
 {
-    use HasFactory;
+    use ExpiresByAge, HasFactory;
 
     /**
      * The table associated with the model.
@@ -97,5 +98,10 @@ class SsoToken extends Model
     public function deactivate()
     {
         $this->update(['is_active' => false]);
+    }
+
+    protected static function retentionDays(): ?int
+    {
+        return config('retention.sso_tokens');
     }
 }

@@ -1,7 +1,7 @@
 <?php
 
 return [
-    // The package caches validated user data; the file store needs no extra services.
+    // Counts login attempts; the file store needs no extra services.
     'default' => env('CACHE_STORE', 'file'),
 
     'stores' => [

@@ -47,7 +47,7 @@
         <p class="text-sm text-[var(--color-ink-2)]">After sign-in, admin users are redirected to <code class="os-code-inline">/admin/dashboard</code>. Regular users go to the user portal instead.</p>
         <div class="os-alert mt-4">
             <i class="fas fa-circle-info mt-0.5 text-[var(--color-accent)]"></i>
-            <span>Only users with the <code class="os-code-inline">admin</code> role can reach the admin panel. The role-based redirect happens automatically in the <code class="os-code-inline">AuthController</code>. As of the latest release, every admin and user route now requires authentication — there are no unauthenticated admin pages.</span>
+            <span>Only users with the <code class="os-code-inline">admin</code> role can reach the admin panel. There are no management pages without sign-in.</span>
         </div>
     </section>
 
@@ -59,25 +59,25 @@
             <div class="os-card os-card-pad text-center">
                 <span class="os-icon-tile os-icon-tile-ink mx-auto mb-3"><i class="fas fa-users"></i></span>
                 <p class="text-sm font-semibold text-[var(--color-ink)]">Total users</p>
-                <p class="text-xs text-[var(--color-muted)]">Active accounts</p>
+                <p class="text-xs text-[var(--color-muted)]">Administrators and regular users</p>
             </div>
             <div class="os-card os-card-pad text-center">
                 <span class="os-icon-tile os-icon-tile-ink mx-auto mb-3"><i class="fas fa-server"></i></span>
                 <p class="text-sm font-semibold text-[var(--color-ink)]">Client systems</p>
-                <p class="text-xs text-[var(--color-muted)]">Registered apps</p>
+                <p class="text-xs text-[var(--color-muted)]">Active and inactive</p>
             </div>
             <div class="os-card os-card-pad text-center">
                 <span class="os-icon-tile os-icon-tile-ink mx-auto mb-3"><i class="fas fa-key"></i></span>
-                <p class="text-sm font-semibold text-[var(--color-ink)]">Active tokens</p>
-                <p class="text-xs text-[var(--color-muted)]">Current sessions</p>
+                <p class="text-sm font-semibold text-[var(--color-ink)]">SSO tokens</p>
+                <p class="text-xs text-[var(--color-muted)]">Issued in the last 24 hours</p>
             </div>
             <div class="os-card os-card-pad text-center">
                 <span class="os-icon-tile os-icon-tile-ink mx-auto mb-3"><i class="fas fa-clipboard-list"></i></span>
-                <p class="text-sm font-semibold text-[var(--color-ink)]">Audit events</p>
-                <p class="text-xs text-[var(--color-muted)]">Login activity</p>
+                <p class="text-sm font-semibold text-[var(--color-ink)]">Logins</p>
+                <p class="text-xs text-[var(--color-muted)]">Last 24 hours, with success rate</p>
             </div>
         </div>
-        <p class="text-sm text-[var(--color-ink-2)]">Use the sidebar navigation to reach each admin module. Every section provides full create, read, update, and delete operations.</p>
+        <p class="text-sm text-[var(--color-ink-2)]">Below are a chart of the last 7 or 30 days and the latest events. The menu at the top leads to the other pages.</p>
     </section>
 
     {{-- Client Systems --}}
@@ -87,12 +87,12 @@
 
         <h3 class="text-sm font-semibold text-[var(--color-ink)] mt-6 mb-3">Adding a new client</h3>
         <ol class="space-y-2 text-sm text-[var(--color-ink-2)] mb-4">
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">1.</span> Click "Add new client system"</li>
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">2.</span> Fill in the application name and base URL</li>
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">3.</span> Set the registered callback URL for SSO redirects</li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">1.</span><span class="min-w-0">Choose <strong>Add client system</strong></span></li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">2.</span> Enter a name and a description</li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">3.</span> Enter the callback URL. One System sends browsers only to this address</li>
             <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">4.</span> Save — credentials are generated automatically</li>
         </ol>
-        <div class="os-card overflow-hidden mb-4">
+        <div class="os-card overflow-x-auto mb-4">
             <table class="w-full text-sm">
                 <thead class="bg-[var(--color-surface-2)] border-b border-[var(--color-line)]">
                     <tr>
@@ -103,9 +103,7 @@
                 </thead>
                 <tbody class="divide-y divide-[var(--color-line)] text-[var(--color-ink-2)]">
                     <tr><td class="px-5 py-3"><code class="os-code-inline">client_id</code></td><td class="px-5 py-3">Unique app identifier</td><td class="px-5 py-3">Always visible</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">client_secret</code></td><td class="px-5 py-3">Signs and validates SSO tokens server-to-server</td><td class="px-5 py-3 text-[var(--color-warning)] font-medium">Hashed at rest, shown once</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">client_username</code></td><td class="px-5 py-3">Service-to-service API authentication</td><td class="px-5 py-3">Always visible</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">client_password</code></td><td class="px-5 py-3">Service-to-service API authentication</td><td class="px-5 py-3 text-[var(--color-warning)] font-medium">Hashed at rest, shown once</td></tr>
+                    <tr><td class="px-5 py-3"><code class="os-code-inline">client_secret</code></td><td class="px-5 py-3">Proves that a request comes from your server</td><td class="px-5 py-3 text-[var(--color-warning)] font-medium">Hashed at rest, shown once</td></tr>
                 </tbody>
             </table>
         </div>
@@ -115,10 +113,10 @@
         </div>
 
         <h3 class="text-sm font-semibold text-[var(--color-ink)] mt-6 mb-3">Regenerating credentials</h3>
-        <p class="text-sm text-[var(--color-ink-2)]">If credentials are compromised, use the <strong>Regenerate credentials</strong> action. This invalidates all existing tokens for that client and issues a fresh secret. The action is recorded in the audit trail.</p>
+        <p class="text-sm text-[var(--color-ink-2)]">If credentials are compromised, use the <strong>Regenerate credentials</strong> action. It creates a new secret. The old one, and tokens that have not been redeemed yet, stop working at once. The action is recorded in the audit trail.</p>
         <div class="os-alert os-alert-danger mt-3">
             <i class="fas fa-triangle-exclamation mt-0.5"></i>
-            <span><strong>Warning:</strong> Regenerating credentials breaks all active sessions for that client application. Update the client's <code class="os-code-inline">.env</code> (for example <code class="os-code-inline">ONE_SYSTEM_CLIENT_SECRET</code>) immediately.</span>
+            <span><strong>Warning:</strong> Nobody can sign in to the client application until it has the new secret. Sessions that already exist there go on. Update the client's <code class="os-code-inline">.env</code> (for example <code class="os-code-inline">ONE_SYSTEM_CLIENT_SECRET</code>) immediately.</span>
         </div>
     </section>
 
@@ -129,19 +127,19 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
             <div class="os-card os-card-pad">
                 <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-2"><i class="fas fa-user-plus text-[var(--color-accent)]"></i>Create users</h3>
-                <p class="text-xs text-[var(--color-muted)]">Add users directly from the admin panel. Set name, email, password, and role assignment.</p>
+                <p class="text-xs text-[var(--color-muted)]">Add users directly from the admin panel. Set user name, email address, password and role.</p>
             </div>
             <div class="os-card os-card-pad">
                 <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-2"><i class="fas fa-user-pen text-[var(--color-accent)]"></i>Edit profiles</h3>
-                <p class="text-xs text-[var(--color-muted)]">Update user information, reset passwords, enable or disable 2FA, and change role assignments.</p>
+                <p class="text-xs text-[var(--color-muted)]">Update details and role, set a new password, or reset 2FA for somebody who has lost the phone.</p>
             </div>
             <div class="os-card os-card-pad">
-                <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-2"><i class="fas fa-user-lock text-[var(--color-accent)]"></i>Lock / unlock</h3>
-                <p class="text-xs text-[var(--color-muted)]">Manually lock suspicious accounts, or unlock accounts that were auto-locked after 5 failed sign-in attempts.</p>
+                <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-2"><i class="fas fa-user-lock text-[var(--color-accent)]"></i>Block / unlock</h3>
+                <p class="text-xs text-[var(--color-muted)]">Switch off <strong>Active</strong> to block an account; it is signed out at once. <strong>Unlock</strong> ends the lock that follows 5 wrong passwords.</p>
             </div>
             <div class="os-card os-card-pad">
-                <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-2"><i class="fas fa-link text-[var(--color-accent)]"></i>Client links</h3>
-                <p class="text-xs text-[var(--color-muted)]">See which client applications each user has authenticated with, and manage user-client associations.</p>
+                <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-2 flex items-center gap-2"><i class="fas fa-user-xmark text-[var(--color-accent)]"></i>Delete accounts</h3>
+                <p class="text-xs text-[var(--color-muted)]">Links to client systems and sessions go with the account. The audit log stays. The last administrator cannot be deleted.</p>
             </div>
         </div>
     </section>
@@ -149,8 +147,8 @@
     {{-- Audit --}}
     <section id="audit" class="mb-12">
         <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">5. Audit logs</h2>
-        <p class="text-sm text-[var(--color-ink-2)] mb-4">Navigate to <strong>Admin &rarr; Audit logs</strong>. Every authentication event is recorded:</p>
-        <div class="os-card overflow-hidden mb-4">
+        <p class="text-sm text-[var(--color-ink-2)] mb-4">Navigate to <strong>Admin &rarr; Audit logs</strong>. Among the recorded events are:</p>
+        <div class="os-card overflow-x-auto mb-4">
             <table class="w-full text-sm">
                 <thead class="bg-[var(--color-surface-2)] border-b border-[var(--color-line)]">
                     <tr>
@@ -159,30 +157,29 @@
                     </tr>
                 </thead>
                 <tbody class="divide-y divide-[var(--color-line)] text-[var(--color-ink-2)]">
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">login</code></td><td class="px-5 py-3">User email, IP, user agent, client system, timestamp</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">logout</code></td><td class="px-5 py-3">Session duration, client system</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">failed_login</code></td><td class="px-5 py-3">Attempted email, IP, failure reason</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">account_locked</code></td><td class="px-5 py-3">User ID, lock duration, failed attempt count</td></tr>
-                    <tr><td class="px-5 py-3"><code class="os-code-inline">credentials_regenerated</code></td><td class="px-5 py-3">Admin user, client system, timestamp</td></tr>
+                    <tr><td class="px-5 py-3"><code class="os-code-inline">login</code></td><td class="px-5 py-3">Successful and failed sign-ins</td></tr>
+                    <tr><td class="px-5 py-3"><code class="os-code-inline">sso_login</code>, <code class="os-code-inline">sso_validation</code></td><td class="px-5 py-3">Tokens issued to and redeemed by a client system</td></tr>
+                    <tr><td class="px-5 py-3"><code class="os-code-inline">security_violation</code></td><td class="px-5 py-3">Requests from an address that is not on the IP whitelist, and users who try to open a page for administrators</td></tr>
+                    <tr><td class="px-5 py-3"><code class="os-code-inline">account_locked</code></td><td class="px-5 py-3">Locks after repeated wrong passwords, and how long they last</td></tr>
+                    <tr><td class="px-5 py-3"><code class="os-code-inline">settings_changed</code>, <code class="os-code-inline">client_system_*</code></td><td class="px-5 py-3">Changes by administrators</td></tr>
                 </tbody>
             </table>
         </div>
-        <p class="text-sm text-[var(--color-ink-2)]">Use the <strong>filter</strong> and <strong>search</strong> tools to narrow results by date range, event type, user, or IP address. Logs can be exported for compliance reporting.</p>
+        <p class="text-sm text-[var(--color-ink-2)]">Use the <strong>filter</strong> and <strong>search</strong> tools to narrow the list by period, event type or text. Every entry has the time, the address and, if known, the user. While you are signed in, <code class="os-code-inline">/api/audit-logs/export</code> gives you the log as a CSV file.</p>
     </section>
 
     {{-- IP Whitelist --}}
     <section id="ip" class="mb-12">
         <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">6. IP whitelist</h2>
-        <p class="text-sm text-[var(--color-ink-2)] mb-4">Navigate to <strong>Admin &rarr; IP whitelist</strong>. When entries exist, only whitelisted IPs can make service-to-service API requests to One System — including SSO token issuance.</p>
+        <p class="text-sm text-[var(--color-ink-2)] mb-4">Navigate to <strong>Admin &rarr; IP whitelist</strong>. Without an active rule, every address may use the endpoints that issue and validate tokens. As soon as one rule is active, only matching addresses may. The sign-in and admin pages are not affected.</p>
         <ol class="space-y-2 text-sm text-[var(--color-ink-2)] mb-4">
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">1.</span> Click "Add IP address"</li>
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">2.</span> Enter the IP address of your client server</li>
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">3.</span> Assign it to a specific client system</li>
-            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">4.</span> Add a description for reference</li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">1.</span><span class="min-w-0">Choose <strong>Add IP rule</strong></span></li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">2.</span> Enter the address of your client server, or a network with its subnet mask</li>
+            <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-ink)]">3.</span><span class="min-w-0">Describe it, and add the servers of <strong>all</strong> other client systems</span></li>
         </ol>
         <div class="os-alert">
             <i class="fas fa-lightbulb mt-0.5 text-[var(--color-accent)]"></i>
-            <span><strong>Tip:</strong> For development, whitelist <code class="os-code-inline">127.0.0.1</code> and <code class="os-code-inline">::1</code> (IPv6 localhost). For production, use your server's public IP.</span>
+            <span><strong>Tip:</strong> <strong>Test IP</strong> shows whether an address would be accepted, and by which rule.</span>
         </div>
     </section>
 
@@ -196,35 +193,35 @@
                 <div class="w-7 h-7 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">1</div>
                 <div>
                     <h4 class="text-sm font-semibold text-[var(--color-ink)]">Set environment secrets &amp; run migrations</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Configure <code class="os-code-inline">JWT_SECRET</code>, <code class="os-code-inline">RECAPTCHAV3_SITE_KEY</code> / <code class="os-code-inline">RECAPTCHAV3_SECRET_KEY</code>, and <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> in <code class="os-code-inline">.env</code>, then run the new migrations with <code class="os-code-inline">php artisan migrate</code>. Always serve over HTTPS in production.</p>
+                    <p class="text-xs text-[var(--color-muted)]">Configure <code class="os-code-inline">JWT_SECRET</code>, <code class="os-code-inline">APP_KEY</code> and the other settings in <code class="os-code-inline">.env</code>, serve over HTTPS, and let <code class="os-code-inline">php artisan cas:security-check</code> look for unsafe settings.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
                 <div class="w-7 h-7 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">2</div>
                 <div>
-                    <h4 class="text-sm font-semibold text-[var(--color-ink)]">Change the default admin password</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Change the initial admin password immediately after first sign-in. Go to <strong>Profile &rarr; Security &rarr; Change password</strong>.</p>
+                    <h4 class="text-sm font-semibold text-[var(--color-ink)]">Secure the first administrator</h4>
+                    <p class="text-xs text-[var(--color-muted)]">The installation prints a random password once. Sign in with it, then set your own email address and password in your profile.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
                 <div class="w-7 h-7 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">3</div>
                 <div>
                     <h4 class="text-sm font-semibold text-[var(--color-ink)]">Enable 2FA for admin accounts</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Enable two-factor authentication on all admin accounts. Go to <strong>Profile &rarr; Security &rarr; Enable 2FA</strong> and scan the QR code with Google Authenticator or Authy.</p>
+                    <p class="text-xs text-[var(--color-muted)]">Enable two-factor authentication on all admin accounts. Each administrator chooses <strong>Enable 2FA</strong> under <strong>Security settings</strong> and scans the QR code with Google Authenticator or Authy.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
                 <div class="w-7 h-7 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">4</div>
                 <div>
                     <h4 class="text-sm font-semibold text-[var(--color-ink)]">Register client systems</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Add every application that will use One System for authentication. Go to <strong>Admin &rarr; Client systems &rarr; Add new</strong>. Copy the generated credentials (shown once) and configure each client.</p>
+                    <p class="text-xs text-[var(--color-muted)]">Add every application that will use One System for authentication. Go to <strong>Admin &rarr; Client systems &rarr; Add client system</strong>. Copy the generated credentials (shown once) and configure each client.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
                 <div class="w-7 h-7 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">5</div>
                 <div>
-                    <h4 class="text-sm font-semibold text-[var(--color-ink)]">Whitelist production IPs</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Add the IP addresses of all production client servers to the IP whitelist. Go to <strong>Admin &rarr; IP whitelist &rarr; Add IP address</strong>.</p>
+                    <h4 class="text-sm font-semibold text-[var(--color-ink)]">Limit token requests to your servers</h4>
+                    <p class="text-xs text-[var(--color-muted)]">Add the addresses of <strong>all</strong> client servers under <strong>Admin &rarr; IP whitelist &rarr; Add IP rule</strong>. From the first active rule on, all others are refused.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
@@ -246,19 +243,18 @@
             <div class="os-card os-card-pad">
                 <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3 flex items-center gap-2"><i class="fas fa-calendar-day text-[var(--color-accent)]"></i>Daily checks</h3>
                 <ul class="space-y-2 text-xs text-[var(--color-ink-2)]">
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Review <strong>audit logs</strong> for failed sign-in spikes</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Check the <strong>dashboard</strong> for unusual active token counts</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Verify all <strong>client systems</strong> show as connected</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Check for <strong>locked accounts</strong> that may need unlocking</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Review <strong>audit logs</strong> for failed sign-in spikes</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Check the <strong>dashboard</strong> for unusual numbers of SSO tokens</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Check for <strong>locked accounts</strong> that may need unlocking</span></li>
                 </ul>
             </div>
             <div class="os-card os-card-pad">
                 <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3 flex items-center gap-2"><i class="fas fa-calendar-week text-[var(--color-accent)]"></i>Weekly checks</h3>
                 <ul class="space-y-2 text-xs text-[var(--color-ink-2)]">
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Review <strong>audit log trends</strong> against previous weeks</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Check for <strong>unknown IPs</strong> in sign-in attempts</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Verify <strong>server disk space</strong> and <strong>database size</strong></li>
-                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> Review <strong>user accounts</strong> for any that should be deactivated</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Review <strong>audit log trends</strong> against previous weeks</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Check for <strong>unknown IPs</strong> in sign-in attempts</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Verify <strong>server disk space</strong> and <strong>database size</strong></span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0">Review <strong>user accounts</strong> for any that should be deactivated</span></li>
                 </ul>
             </div>
         </div>
@@ -266,11 +262,12 @@
         <div class="os-card os-card-pad">
             <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-3 flex items-center gap-2"><i class="fas fa-calendar-alt text-[var(--color-accent)]"></i>Monthly maintenance</h3>
             <ul class="space-y-2 text-xs text-[var(--color-ink-2)]">
-                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> <strong>Rotate client secrets</strong> for high-security applications</li>
-                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> <strong>Update One System</strong> — pull the latest code, run migrations, clear caches</li>
-                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> <strong>Review the IP whitelist</strong> — remove IPs that are no longer needed</li>
-                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> <strong>Test backup restore</strong> — verify database backups can be restored</li>
-                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i> <strong>Check SSL certificates</strong> — ensure renewal is working</li>
+                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0"><strong>Rotate client secrets</strong> for high-security applications</span></li>
+                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0"><strong>Update One System</strong> — pull the latest code, run migrations, clear caches</span></li>
+                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0"><strong>Review the IP whitelist</strong> — remove IPs that are no longer needed</span></li>
+                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0"><strong>Test backup restore</strong> — verify database backups can be restored</span></li>
+                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0"><strong>Check SSL certificates</strong> — ensure renewal is working</span></li>
+                <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-0.5"></i><span class="min-w-0"><strong>Run</strong> <code class="os-code-inline">php artisan cas:security-check</code> — it reports unsafe settings and changes nothing</span></li>
             </ul>
         </div>
     </section>
@@ -318,8 +315,8 @@
             <div class="os-card os-card-pad flex items-start gap-3">
                 <div class="w-7 h-7 bg-[var(--color-danger)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">1</div>
                 <div>
-                    <h4 class="text-sm font-semibold text-[var(--color-ink)]">Lock compromised accounts</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Go to <strong>Admin &rarr; Users</strong> and lock any accounts that may be compromised.</p>
+                    <h4 class="text-sm font-semibold text-[var(--color-ink)]">Block compromised accounts</h4>
+                    <p class="text-xs text-[var(--color-muted)]">Go to <strong>Admin &rarr; Users</strong> and switch off <strong>Active</strong> for every account that may be compromised.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
@@ -340,14 +337,14 @@
                 <div class="w-7 h-7 bg-[var(--color-danger)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">4</div>
                 <div>
                     <h4 class="text-sm font-semibold text-[var(--color-ink)]">Restrict IP access</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Update the <strong>IP whitelist</strong> to block suspicious IPs and remove any unauthorized entries.</p>
+                    <p class="text-xs text-[var(--color-muted)]">Limit token requests to your client servers in the <strong>IP whitelist</strong>, and remove entries that nobody knows.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">
                 <div class="w-7 h-7 bg-[var(--color-danger)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">5</div>
                 <div>
                     <h4 class="text-sm font-semibold text-[var(--color-ink)]">Force password resets</h4>
-                    <p class="text-xs text-[var(--color-muted)]">Reset passwords for all affected users. If the breach is severe, consider resetting all user passwords and rotating <code class="os-code-inline">JWT_SECRET</code>.</p>
+                    <p class="text-xs text-[var(--color-muted)]">Set new passwords for all affected users. If the breach is severe, sign out everybody with <code class="os-code-inline">php artisan cas:sign-out-everyone</code>, set new passwords for all users, and change <code class="os-code-inline">JWT_SECRET</code>.</p>
                 </div>
             </div>
             <div class="os-card os-card-pad flex items-start gap-3">

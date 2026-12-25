@@ -92,6 +92,11 @@ function seedIfEmpty() {
 seedIfEmpty();
 
 // ── Public helpers ──────────────────────────────────────────────────────────
+
+// For unknown names, so that their check takes as long as any other. Otherwise the
+// reply time tells who has an account.
+const NOBODYS_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
+
 /**
  * Validate a username/password pair against the local store.
  * @returns {{ id:number, username:string } | null} the user on success, else null.
@@ -103,13 +108,8 @@ function authenticate(username, password) {
   const row = db
     .prepare('SELECT id, username, password_hash FROM users WHERE username = ?')
     .get(String(username));
-  if (!row) {
-    return null;
-  }
-  if (!verifyPassword(String(password), row.password_hash)) {
-    return null;
-  }
-  return { id: row.id, username: row.username };
+  const matches = verifyPassword(String(password), row ? row.password_hash : NOBODYS_HASH);
+  return row && matches ? { id: row.id, username: row.username } : null;
 }
 
 module.exports = {

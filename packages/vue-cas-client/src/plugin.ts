@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import type { App, Plugin } from 'vue';
-import { CasClient } from './cas-client';
+import { CasClient, connectRouter } from './cas-client';
+import { useCasAuth } from './composables/useCasAuth';
 import type { CasAuthState, CasPluginOptions } from './types';
 import { CAS_AUTH_KEY } from './types';
 
@@ -49,32 +50,35 @@ export const CasPlugin: Plugin<[CasPluginOptions]> = {
     // -- Provide context to component tree --------------------------------
     app.provide(CAS_AUTH_KEY, { client, state });
 
+    if (typeof window === 'undefined') return;
+
+    // -- Keep the token out of the URL ------------------------------------
+    connectRouterOf(app);
+
     // -- Auto-handle callback ---------------------------------------------
-    const autoHandle = options.autoHandleCallback !== false;
-
-    if (autoHandle && typeof window !== 'undefined') {
-      const token = client.extractTokenFromUrl();
-
-      if (token) {
-        state.isLoading = true;
-
-        client
-          .handleCallback()
-          .then((user) => {
-            state.user = user;
-            state.isAuthenticated = true;
-            state.error = null;
-          })
-          .catch((err: unknown) => {
-            state.error =
-              err instanceof Error ? err.message : 'Authentication failed.';
-            state.isAuthenticated = false;
-            state.user = null;
-          })
-          .finally(() => {
-            state.isLoading = false;
-          });
-      }
+    if (options.autoHandleCallback !== false && client.readCallbackToken()) {
+      const { handleCallback } = app.runWithContext(useCasAuth);
+      handleCallback().catch(() => {
+        // `error` in the state tells the app.
+      });
     }
   },
 };
+
+/**
+ * Connect the app's vue-router, now or as soon as `app.use(router)` sets
+ * `$router`. The router starts its first navigation after that.
+ */
+function connectRouterOf(app: App): void {
+  const { globalProperties } = app.config;
+  if (globalProperties.$router) return connectRouter(globalProperties.$router);
+
+  const property = { configurable: true, enumerable: true };
+  Object.defineProperty(globalProperties, '$router', {
+    ...property,
+    set(value) {
+      Object.defineProperty(globalProperties, '$router', { ...property, value, writable: true });
+      connectRouter(value);
+    },
+  });
+}

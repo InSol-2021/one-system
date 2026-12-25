@@ -7,11 +7,6 @@
 
     <title>{{ config('app.name', 'One System') }} — @yield('title', 'Central Authentication Service')</title>
 
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=ibm-plex-sans:400,500,600,700|ibm-plex-mono:400,500&display=swap" rel="stylesheet" />
-
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
-
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     @stack('head')
@@ -31,8 +26,8 @@
                     </a>
                     <div class="flex items-center gap-1 sm:gap-2">
                         <a href="{{ route('docs') }}" class="os-btn os-btn-ghost hidden sm:inline-flex">Documentation</a>
-                        @if (session('user_id'))
-                            <a href="{{ session('user_role') === 'admin' ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary">Dashboard</a>
+                        @if (auth()->check())
+                            <a href="{{ auth()->user()->isAdmin() ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary">Dashboard</a>
                         @else
                             <a href="{{ route('login') }}" class="os-btn os-btn-primary">Sign in</a>
                         @endif

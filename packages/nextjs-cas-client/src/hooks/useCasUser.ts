@@ -3,7 +3,9 @@
 /**
  * @module @cas-system/nextjs-cas-client/hooks/useCasUser
  * @description Client-side hook focused on the current CAS user and
- * role-based access control helpers.
+ * role-based access control helpers. The CAS server sends no roles, so the
+ * checks refuse everybody unless your app adds `roles` to the user in the
+ * session.
  *
  * @example
  * ```tsx

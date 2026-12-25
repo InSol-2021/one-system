@@ -57,7 +57,7 @@ export type { UseCasUserReturn } from './composables/useCasUser';
 export { createCasAuthGuard } from './guards/casAuthGuard';
 
 // ---------------------------------------------------------------------------
-// Pinia store (optional — requires pinia)
+// Pinia store
 // ---------------------------------------------------------------------------
 export { useCasStore } from './store/cas.store';
 

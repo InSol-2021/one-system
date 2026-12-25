@@ -94,6 +94,10 @@ seedDemoUsers();
 // Public API.
 // ---------------------------------------------------------------------------
 
+// For unknown names, so that their check takes as long as any other. Otherwise the
+// reply time tells who has an account.
+const NOBODYS_HASH = hashPassword(randomBytes(16).toString('hex'));
+
 /**
  * Validate a username/password pair against the local store.
  *
@@ -106,8 +110,8 @@ export function authenticateLocalUser(username, password) {
     .prepare('SELECT id, username, password_hash FROM users WHERE username = ?')
     .get(String(username));
 
-  if (!row) return null;
-  if (!verifyPassword(String(password), row.password_hash)) return null;
+  const matches = verifyPassword(String(password), row?.password_hash ?? NOBODYS_HASH);
+  if (!row || !matches) return null;
 
   // Shape the user like a CasUser so the rest of the app treats local and CAS
   // users identically (same session, same UI).

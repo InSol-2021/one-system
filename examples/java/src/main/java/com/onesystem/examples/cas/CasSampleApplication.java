@@ -25,7 +25,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
  *   Shared:
  *     GET  /           -> show whoever is signed in (local OR CAS), or a Sign in link
  *     GET  /profile    -> a route GUARDED by the package's CasAuthFilter
- *     GET  /logout     -> clear our session (and tell the CAS server)
+ *     POST /logout     -> clear our session
  * </pre>
  *
  * <p>The JWT is HS256 and signed with a secret the CAS server holds. Client apps

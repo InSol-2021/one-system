@@ -9,16 +9,19 @@ import { Observable } from 'rxjs';
 import { InjectionToken } from '@angular/core';
 
 import { CasClientService } from '../services/cas-client.service';
+import { mayReceiveToken } from '../utils/urls';
 
 /**
- * Optional injection token to supply URL patterns that the interceptor
- * should attach the `Authorization` header to.
+ * Optional injection token to supply the URLs that the interceptor should
+ * attach the `Authorization` header to.
  *
- * When **not** provided every outgoing request receives the header (if a
- * token exists). When provided only requests whose URL matches at least one
- * of the patterns are intercepted.
+ * When **not** provided only requests to the page's own origin receive the
+ * header (if a token exists). When provided only requests to the listed URLs
+ * receive it, so include `'/'` or a path of your app if it needs the header too.
  *
- * Each pattern is treated as a **prefix match**.
+ * Each entry is a path or an absolute URL. A request matches it if the scheme,
+ * host and port are the same, and the path is the same or below it: `/api`
+ * covers `/api/users`, but not `/apiary`.
  *
  * @example
  * ```typescript
@@ -37,10 +40,15 @@ export const CAS_INTERCEPT_URLS = new InjectionToken<string[]>(
  *
  * ### How it works
  *
- * 1. Reads the stored JWT from `sessionStorage` via {@link CasClientService}.
- * 2. If a token exists (and the request URL matches the configured patterns)
- *    it clones the request with an `Authorization: Bearer <token>` header.
+ * 1. Reads the JWT via {@link CasClientService.getToken}. After a page reload
+ *    there is none, unless `persistToken` is on.
+ * 2. If a token exists and the request goes to the page's own origin, or to one
+ *    of the {@link CAS_INTERCEPT_URLS} if you provide them, it clones the
+ *    request with an `Authorization: Bearer <token>` header.
  * 3. Otherwise the request passes through untouched.
+ *
+ * It judges the URL as it is at this point of the interceptor chain. Register
+ * interceptors that change the URL before this one.
  *
  * ### Setup
  *
@@ -74,19 +82,16 @@ export class CasTokenInterceptor implements HttpInterceptor {
   ): Observable<HttpEvent<unknown>> {
     const token = this.casClient.getToken();
 
-    // No token → pass through
-    if (!token) {
+    if (
+      !token ||
+      !mayReceiveToken(
+        req.url,
+        this.interceptUrls,
+        document.baseURI,
+        window.location.origin,
+      )
+    ) {
       return next.handle(req);
-    }
-
-    // If URL patterns are configured, only intercept matching requests
-    if (this.interceptUrls && this.interceptUrls.length > 0) {
-      const matches = this.interceptUrls.some((pattern) =>
-        req.url.startsWith(pattern),
-      );
-      if (!matches) {
-        return next.handle(req);
-      }
     }
 
     const authReq = req.clone({

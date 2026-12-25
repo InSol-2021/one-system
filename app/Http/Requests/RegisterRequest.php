@@ -2,84 +2,61 @@
 
 namespace App\Http\Requests;
 
+use App\Models\User;
+use App\Rules\AccountEmail;
+use App\Rules\PasswordComplexity;
+use App\Services\RecaptchaVerifier;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\Validator;
 
 class RegisterRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
-        return true;
+        return (bool) config('auth.allow_self_registration');
     }
 
-    /**
-     * Get the validation rules that apply to the request.
-     */
+    protected function failedAuthorization(): void
+    {
+        throw new AuthorizationException('Self-registration is turned off. Please ask an administrator for an account.');
+    }
+
     public function rules(): array
     {
         return [
-            'username' => [
-                'required',
-                'string',
-                'min:3',
-                'max:50',
-                'unique:cas_user.users,username',
-                'regex:/^[a-zA-Z0-9_-]+$/'
-            ],
-            'email' => [
-                'required',
-                'email',
-                'max:255',
-                'unique:cas_user.users,email'
-            ],
-            'password' => [
-                'required',
-                'confirmed',
-                Password::min(8)
-                    ->letters()
-                    ->mixedCase()
-                    ->numbers()
-                    ->symbols()
-                    ->uncompromised()
-            ],
-            'g-recaptcha-response' => [
-                'required',
-                'recaptchav3:register,0.5'
-            ]
+            'username' => ['required', 'string', 'min:3', 'max:50', 'regex:/^[a-zA-Z0-9_-]+$/'],
+            // Whether the address is known is not told, see AuthService::register().
+            'email' => ['required', 'string', 'max:255', new AccountEmail()],
+            'password' => ['required', 'string', 'max:255', 'confirmed', new PasswordComplexity()],
+            'first_name' => ['nullable', 'string', 'max:100'],
+            'last_name' => ['nullable', 'string', 'max:100'],
+            'g-recaptcha-response' => ['nullable', 'string', 'max:4096'],
         ];
     }
 
-    /**
-     * Get custom messages for validator errors.
-     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator) {
+                if ($validator->errors()->isNotEmpty()) {
+                    return;
+                }
+
+                if (! app(RecaptchaVerifier::class)->verify($this->input('g-recaptcha-response'), 'register', $this->ip())) {
+                    $validator->errors()->add('g-recaptcha-response', 'Security verification failed. Please try again.');
+                } elseif (User::isTaken($this->input('username'))) {
+                    // Only now: a program could otherwise find out thousands of names.
+                    $validator->errors()->add('username', 'This username is already taken.');
+                }
+            },
+        ];
+    }
+
     public function messages(): array
     {
         return [
-            'username.required' => 'Username is required.',
-            'username.min' => 'Username must be at least 3 characters long.',
-            'username.max' => 'Username cannot exceed 50 characters.',
-            'username.unique' => 'This username is already taken.',
             'username.regex' => 'Username can only contain letters, numbers, hyphens, and underscores.',
-            'email.required' => 'Email address is required.',
-            'email.email' => 'Please enter a valid email address.',
-            'email.unique' => 'An account with this email already exists.',
-            'password.required' => 'Password is required.',
-            'password.confirmed' => 'Password confirmation does not match.',
-            'g-recaptcha-response.required' => 'Please complete the security verification.',
-            'g-recaptcha-response.recaptchav3' => 'Security verification failed. Please try again.'
-        ];
-    }
-
-    /**
-     * Get custom attribute names for validation errors.
-     */
-    public function attributes(): array
-    {
-        return [
-            'g-recaptcha-response' => 'security verification'
         ];
     }
 }

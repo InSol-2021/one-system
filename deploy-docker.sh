@@ -12,10 +12,6 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m'
 
-sedi_command="sed -i"
-if [[ "$OSTYPE" == "darwin"* ]]; then
-  sedi_command="sed -i ''"
-fi
 
 log_info() {
     echo -e "${BLUE}ℹ️  $1${NC}"
@@ -39,12 +35,22 @@ check_docker() {
         exit 1
     fi
 
-    if ! command -v docker-compose &> /dev/null; then
-        log_error "Docker Compose is not installed. Please install Docker Compose first."
+    if ! docker compose version &> /dev/null; then
+        log_error "The Compose plugin of Docker is not installed. Please install it first."
         exit 1
     fi
 
     log_success "Docker and Docker Compose are available"
+}
+
+# Give a setting in the .env file a value if it has none.
+fill_in() {
+    if grep -q "^$1=$" "$ENV_FILE"; then
+        local filled
+        filled=$(awk -v line="$1=" -v value="$2" '$0 == line { $0 = line value } { print }' "$ENV_FILE")
+        printf '%s\n' "$filled" > "$ENV_FILE"
+        log_success "Created $1"
+    fi
 }
 
 prepare_environment() {
@@ -62,47 +68,32 @@ prepare_environment() {
         fi
     fi
 
-    if grep -q "APP_KEY=" "$ENV_FILE" && ! grep -q "APP_KEY=base64:" "$ENV_FILE"; then
-        log_info "Generating new application key..."
-        NEW_KEY=$(openssl rand -base64 32)
-        $sedi_command "s|APP_KEY=|APP_KEY=base64:$NEW_KEY|g" "$ENV_FILE"
-        log_success "Application key generated"
-    fi
-
-    if grep -q "your-super-secure-jwt-secret-key-change-this" "$ENV_FILE"; then
-        log_info "Generating JWT secret..."
-        JWT_SECRET=$(openssl rand -hex 32)
-        $sedi_command "s|your-super-secure-jwt-secret-key-change-this|$JWT_SECRET|g" "$ENV_FILE"
-        log_success "JWT secret generated"
-    fi
-
-    if grep -q "your-super-secure-signature-secret-change-this" "$ENV_FILE"; then
-        log_info "Generating signature secret..."
-        SIG_SECRET=$(openssl rand -hex 32)
-        $sedi_command "s|your-super-secure-signature-secret-change-this|$SIG_SECRET|g" "$ENV_FILE"
-        log_success "Signature secret generated"
-    fi
+    chmod 600 "$ENV_FILE"
+    fill_in APP_KEY "base64:$(openssl rand -base64 32)"
+    fill_in JWT_SECRET "$(openssl rand -hex 48)"
+    fill_in REDIS_PASSWORD "$(openssl rand -hex 24)"
 }
 
-build_frontend_assets() {
-    log_info "Building frontend assets for production..."
-    log_info "Installing NPM dependencies..."
-    docker-compose run --rm node install
-    log_info "Running npm run build..."
-    docker-compose run --rm node run build
-    log_success "Frontend assets built successfully."
+# The containers run the code in this folder, so its packages have to be here too.
+install_packages() {
+    log_info "Installing PHP packages..."
+    docker compose run --rm composer install --ignore-platform-reqs
+    log_info "Building the pages..."
+    docker compose run --rm node ci
+    docker compose run --rm node run build
+    log_success "Packages installed"
 }
 
 deploy_services() {
     log_info "Building and starting Docker services..."
 
-    docker-compose down --remove-orphans
+    docker compose down --remove-orphans
 
     log_info "Building Docker images..."
-    docker-compose build
+    docker compose build
 
     log_info "Starting services..."
-    docker-compose up -d
+    docker compose up -d
 
     log_success "Services started successfully"
 }
@@ -145,14 +136,14 @@ wait_for_services() {
 
 run_migrations() {
     log_info "Running database migrations and seeding..."
-    docker-compose run --rm artisan migrate --seed
+    docker compose run --rm artisan migrate --seed
     log_success "Database migrations and seeding completed."
 }
 
 show_status() {
     log_info "Deployment Status:"
     echo ""
-    docker-compose ps
+    docker compose ps
     echo ""
 
     log_info "Health Check (on http://localhost:96/health):"
@@ -163,7 +154,7 @@ show_status() {
 show_logs() {
     if [ "$1" = "logs" ]; then
         log_info "Showing application logs..."
-        docker-compose logs -f app
+        docker compose logs -f app
     fi
 }
 
@@ -183,7 +174,7 @@ update_code() {
     log_info "Waiting for application to restart..."
     timeout=60
     while [ $timeout -gt 0 ]; do
-        if curl -f http://localhost:8000/health &> /dev/null; then
+        if curl -f http://localhost:96/health &> /dev/null; then
             log_success "One System application is ready"
             break
         fi
@@ -205,7 +196,7 @@ main() {
         "deploy")
             check_docker
             prepare_environment
-            build_frontend_assets
+            install_packages
             deploy_services
             wait_for_services
             run_migrations
@@ -214,12 +205,12 @@ main() {
             ;;
         "stop")
             log_info "Stopping services..."
-            docker-compose down
+            docker compose down
             log_success "Services stopped"
             ;;
         "restart")
             log_info "Restarting services..."
-            docker-compose restart
+            docker compose restart
             log_success "Services restarted"
             ;;
         "update")
@@ -232,12 +223,11 @@ main() {
             show_status
             ;;
         "clean")
-            log_warning "This will remove all containers, images, and volumes!"
+            log_warning "This removes the containers, images and volumes of One System."
             read -p "Are you sure? (y/N): " -n 1 -r
             echo
             if [[ $REPLY =~ ^[Yy]$ ]]; then
-                docker-compose down -v --remove-orphans
-                docker system prune -af
+                docker compose down -v --remove-orphans --rmi local
                 log_success "Clean up completed"
             fi
             ;;

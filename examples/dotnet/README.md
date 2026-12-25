@@ -1,6 +1,6 @@
 # One System CAS — .NET sample
 
-The smallest ASP.NET Core (minimal API, .NET 8) app that proves the
+The smallest ASP.NET Core (minimal API, .NET 10) app that proves the
 **CasSystem.Client** package works end-to-end against the One System CAS server:
 
 1. **Trigger CAS login** — `GET /auth/login` builds the login URL with
@@ -12,11 +12,20 @@ The smallest ASP.NET Core (minimal API, .NET 8) app that proves the
    creates the app's **own** session.
 3. **Show the authenticated user** — `GET /dashboard` is protected by the
    package's `CasAuthMiddleware`; it renders the user dictionary.
-4. **Logout** — `POST /auth/logout` clears the app session and best-effort calls
-   `CasClient.LogoutAsync()`.
+4. **Logout** — `POST /auth/logout` clears the app session. The session at One System stays, so
+   the next login with CAS needs no password. To end that session too, open
+   `{CAS_PUBLIC_URL}/auth/logout` in the browser and confirm.
 
 The browser never sees the `client_secret`; the JWT is validated exactly once,
-server-side, then exchanged for a normal ASP.NET Core session cookie.
+server-side, then exchanged for a normal ASP.NET Core session cookie. The JWT is
+not kept.
+
+**Session id at login.** A login must give the browser a new session id, so that a
+session cookie planted before the login is worthless after it. ASP.NET Core sessions
+cannot change their id. The sample therefore drops the cookies of the two login
+requests (`POST /login` and `GET /cas/callback`) in a small middleware **before**
+`UseSession()`, which then starts a new session. Copy that part too when you use this
+sample as a starting point.
 
 ## What package API it uses
 
@@ -28,7 +37,6 @@ All from `CasSystem.Client` (installed from NuGet — see below):
 | `services.AddCasClient(config)` | DI registration |
 | `CasClient.GetLoginUrl()` | `/auth/login` |
 | `CasClient.ValidateTokenAsync(token)` | `/cas/callback` |
-| `CasClient.LogoutAsync()` | `/auth/logout` |
 | `CasAuthMiddleware` (protectedPaths, loginUrl) | protects `/dashboard` |
 
 ## Package dependency (NuGet)
@@ -46,11 +54,11 @@ project build step is needed.
 
 ## Prerequisites
 
-- .NET SDK 8.0+ (the package targets `net8.0`), **or** Docker.
+- .NET SDK 10.0+, **or** Docker.
 - A running One System CAS server reachable at `CAS_BASE_URL`.
 - A client registered on the CAS server with:
   - **client_id**: `dotnet-demo` (matches `CAS_CLIENT_ID`)
-  - **client_secret**: `dotnet-demo-secret` (matches `CAS_CLIENT_SECRET`)
+  - **client_secret**: a random value of your own (matches `CAS_CLIENT_SECRET`)
   - **callback_url**: `http://localhost:9106/cas/callback` (matches `CAS_CALLBACK_URL`)
 
 Adjust the values in `.env` to whatever you registered.
@@ -61,9 +69,10 @@ Copy `.env.example` to `.env` and edit:
 
 | Variable | Meaning |
 |----------|---------|
-| `CAS_BASE_URL` | Origin of the CAS server (e.g. `http://localhost:8080`) |
+| `CAS_BASE_URL` | Origin of the CAS server, as this app reaches it (e.g. `http://localhost:8080`) |
+| `CAS_PUBLIC_URL` | Origin of the CAS server, as the browser reaches it. Empty: the same as `CAS_BASE_URL` |
 | `CAS_CLIENT_ID` | Registered client id |
-| `CAS_CLIENT_SECRET` | Registered client secret (server-to-server only) |
+| `CAS_CLIENT_SECRET` | Registered client secret (server-to-server only). **Required** |
 | `CAS_CALLBACK_URL` | Registered callback, must be `http://<host>:9106/cas/callback` |
 | `PORT` | Port the app listens on — **9106** (assigned) |
 
@@ -80,9 +89,9 @@ dotnet run
 Then open <http://localhost:9106> and click **Login with CAS**.
 
 > The sample reads config from environment variables. `dotnet run` does not load
-> `.env` automatically, hence the `set -a && . ./.env` line above. Defaults baked
-> into `Program.cs` let it boot even with no `.env`, but you must register a
-> matching client for login to actually succeed.
+> `.env` automatically, hence the `set -a && . ./.env` line above. `Program.cs` has
+> local defaults for everything except `CAS_CLIENT_SECRET`: without that one the app
+> does not start. You must also register a matching client for login to succeed.
 
 ## Run with Docker
 
@@ -121,6 +130,8 @@ PBKDF2 hashes):
   request), it responds with JSON only — `200 {"success":true}` for valid
   credentials, `401 {"success":false}` for invalid — and does **not** create a
   browser session.
+- After 10 wrong passwords for one account, or 100 from one address, `POST /login`
+  answers `429` until 15 minutes after the first of them (`GuessLimit.cs`).
 
 A user can sign in **either** with a local account **or** via CAS; the home page
 shows who is signed in and how (`local` vs `cas`), with a logout button.
@@ -138,4 +149,4 @@ in Docker, where `/app/data` is a writable volume).
 | GET | `/auth/login` | Redirects to CAS login |
 | GET | `/cas/callback` | Validates `?token=` and creates the session |
 | GET | `/dashboard` | Protected page (shows the user) |
-| POST | `/auth/logout` | Clears session + CAS logout |
+| POST | `/auth/logout` | Clears the app session |

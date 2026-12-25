@@ -4,6 +4,27 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Sign-in limits and self-registration
+    |--------------------------------------------------------------------------
+    |
+    | Five wrong passwords lock an account name (the duration is set on the
+    | Security settings page). This limit is about one address trying many
+    | names: wrong passwords accepted from it within ten minutes. Raise it when
+    | many people share one address.
+    |
+    | POST /api/register is closed by default. When it is open, new accounts
+    | wait until an administrator activates them.
+    |
+    */
+
+    'sign_in' => [
+        'failures_per_address' => (int) env('SIGN_IN_FAILURES_PER_ADDRESS', 100),
+    ],
+
+    'allow_self_registration' => (bool) env('ALLOW_SELF_REGISTRATION', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Authentication Defaults
     |--------------------------------------------------------------------------
     |
@@ -39,6 +60,8 @@ return [
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
+            // Minutes that "Remember me" lasts: 30 days. Laravel's default is 400.
+            'remember' => 30 * 24 * 60,
         ],
     ],
 
@@ -61,7 +84,8 @@ return [
 
     'providers' => [
         'users' => [
-            'driver' => 'eloquent',
+            // Finds active users only, see AppServiceProvider.
+            'driver' => 'active-users',
             'model' => env('AUTH_MODEL', App\Models\User::class),
         ],
 

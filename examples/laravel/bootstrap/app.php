@@ -6,7 +6,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 
 /*
 |--------------------------------------------------------------------------
-| Application bootstrap (Laravel 11 style)
+| Application bootstrap (Laravel 11 and newer)
 |--------------------------------------------------------------------------
 |
 | The CAS client package (cas-system/laravel-client) auto-registers its
@@ -27,8 +27,8 @@ return Application::configure(basePath: dirname(__DIR__))
         // POST /login is dual-purpose: a browser login AND the CAS server's
         // link-validation endpoint (it POSTs {username,password,client_validation}
         // server-to-server, with no CSRF token and no browser cookies). Exclude
-        // that path from CSRF so the validation call works; the handler still
-        // checks the credentials against the SQLite store before answering.
+        // that path from CSRF so the validation call works; the handler checks
+        // the CSRF token of browsers itself.
         $middleware->validateCsrfTokens(except: [
             'login',
         ]);

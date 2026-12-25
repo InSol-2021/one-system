@@ -2,10 +2,13 @@
  * @module @cas-system/nextjs-cas-client/handlers/logout
  * @description API route handler for the CAS logout endpoint.
  *
- * 1. Reads the session to obtain the JWT token.
- * 2. Notifies the CAS server of the logout.
- * 3. Clears the session cookies.
- * 4. Redirects the user (or returns 200 for API calls).
+ * 1. Clears the session cookies.
+ * 2. Notifies the CAS server of the logout, if there was a session.
+ * 3. Redirects the user (or returns 200 for API calls) without waiting for
+ *    the CAS server.
+ *
+ * The user stays signed in at the CAS server. Only the user's browser can end
+ * that session, at `{CAS_SERVER_URL}/auth/logout`.
  *
  * @example
  * ```ts
@@ -28,6 +31,7 @@
 import { NextRequest, NextResponse } from 'next/server.js';
 import { cookies } from 'next/headers.js';
 import type { CasHandlerConfig } from '../types.js';
+import { locationOf } from '../server/addresses.js';
 import { CasClient } from '../server/cas-client.js';
 import { getCasSession, clearCasSession } from '../server/auth.js';
 
@@ -43,19 +47,14 @@ export function createLogoutHandler(config: CasHandlerConfig) {
 
   return async function POST(request: NextRequest): Promise<NextResponse> {
     const cookieStore = await cookies();
-
-    // Attempt to read the current session for the token
     const session = await getCasSession(cookieStore);
-
-    // Notify the CAS server (best-effort)
-    if (session?.token) {
-      await cas.logout(session.token).catch(() => {
-        // Swallow — the local session will be cleared regardless
-      });
-    }
 
     // Clear local session cookies
     clearCasSession(cookieStore);
+
+    // Not awaited: the browser drops the cookies when it gets the reply, so that must not depend
+    // on the CAS server. The client logs its errors and never throws.
+    if (session) void cas.logout();
 
     // If the request expects JSON (e.g. fetch from client), return 200
     const accept = request.headers.get('accept') ?? '';
@@ -63,7 +62,10 @@ export function createLogoutHandler(config: CasHandlerConfig) {
       return NextResponse.json({ success: true });
     }
 
-    // Otherwise redirect
-    return NextResponse.redirect(new URL(afterLogoutUrl, request.url));
+    // Otherwise redirect. 303 makes the browser load the page with GET instead of repeating the POST.
+    return new NextResponse(null, {
+      status: 303,
+      headers: { Location: locationOf(afterLogoutUrl, request) },
+    });
   };
 }

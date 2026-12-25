@@ -24,10 +24,10 @@ COPY examples/laravel /app
 # Install PHP dependencies (no dev) and prime the autoloader.
 RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
-# Ensure writable runtime dirs. The SQLite file for local auth lives in
-# database/ and must be writable at runtime (created/seeded on first request).
-RUN mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache/data storage/logs bootstrap/cache database \
-    && chmod -R 777 storage bootstrap/cache database
+# Ensure the runtime dirs exist. The SQLite file for local auth lives in
+# database/ (created/seeded on first request). The app runs as the user that
+# creates them here, so nobody else needs write access.
+RUN mkdir -p storage/framework/sessions storage/framework/views storage/framework/cache/data storage/logs bootstrap/cache database
 
 EXPOSE 9101
 

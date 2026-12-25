@@ -20,6 +20,7 @@
  */
 
 import React from 'react';
+import { currentPage, requestedPage } from '../addresses.js';
 import { useCasAuthContext } from '../CasProvider.js';
 
 /** Props for {@link CasLoginButton}. */
@@ -28,8 +29,9 @@ export interface CasLoginButtonProps
   children?: React.ReactNode;
 
   /**
-   * URL to return to after login.
-   * Defaults to the current page.
+   * Page of this app to open after login. Defaults to the `returnUrl`
+   * parameter of the current address, which the middleware adds when it sends
+   * a visitor to the login page. Without either, `afterLoginUrl` is opened.
    */
   returnUrl?: string;
 }
@@ -62,14 +64,7 @@ export function CasLoginButton({
   return (
     <button
       {...buttonProps}
-      onClick={() =>
-        login(
-          returnUrl ??
-            (typeof window !== 'undefined'
-              ? window.location.pathname + window.location.search
-              : undefined),
-        )
-      }
+      onClick={() => login(returnUrl ?? requestedPage() ?? currentPage())}
     >
       {children}
     </button>

@@ -62,20 +62,19 @@
 
     <div class="os-alert os-alert-warning mb-6">
         <i class="fas fa-triangle-exclamation mt-0.5"></i>
-        <div><strong class="font-semibold">Using EOL Laravel 7, 8, or 9 on Composer 2.9+?</strong> Composer's security-advisory blocker may reject older Laravel framework versions. Add <code class="os-code-inline">"policy": { "advisories": { "block": false } }</code> under <code class="os-code-inline">"config"</code> in <code class="os-code-inline">composer.json</code> before running <code class="os-code-inline">composer require</code>.</div>
+        <div><strong class="font-semibold">Still on Laravel 9 or older?</strong> These versions no longer get security fixes, so Composer 2.9 and newer refuse to install them. Upgrade Laravel if you can. If you cannot do it yet, allow only the packages that Composer's message names, under <code class="os-code-inline">"config"</code> in <code class="os-code-inline">composer.json</code>. In Composer 2.9, write for example <code class="os-code-inline">"audit": { "ignore": ["laravel/framework", "nesbot/carbon"] }</code>. In Composer 2.10 and newer, write <code class="os-code-inline">"policy": { "advisories": { "ignore": ["laravel/framework", "nesbot/carbon"] } }</code>. Do not turn the check off for the whole project.</div>
     </div>
 
-    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Then run the bundled installer and migration. The installer publishes <code class="os-code-inline">config/cas-client.php</code>, adds <code class="os-code-inline">CasUserTrait</code> to your User model, and seeds the <code class="os-code-inline">.env</code> keys. The migration adds the <code class="os-code-inline">cas_user</code>, <code class="os-code-inline">cas_username</code>, <code class="os-code-inline">cas_token</code>, and <code class="os-code-inline">cas_token_expires_at</code> columns to <code class="os-code-inline">users</code> (required when <code class="os-code-inline">CAS_CREATE_LOCAL_USERS=true</code>):</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Then run the bundled installer. It publishes <code class="os-code-inline">config/cas-client.php</code> and adds missing <code class="os-code-inline">CAS_*</code> keys to <code class="os-code-inline">.env</code>. It asks before it replaces an existing config file and before it changes <code class="os-code-inline">.env</code>. The package adds no tables or columns, so there is no migration to run:</p>
 
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>Terminal</span></div>
-        <pre><code>php artisan cas:install
-php artisan migrate</code></pre>
+        <pre><code>php artisan cas:install</code></pre>
     </div>
 
     <div class="os-alert os-alert-info mb-6">
         <i class="fas fa-circle-info mt-0.5"></i>
-        <div><strong class="font-semibold">Existing database with older pending migrations?</strong> Run only the CAS migration using: <code class="os-code-inline">php artisan migrate --path=vendor/insol-dev/central-authentication-server/database/migrations/2025_01_10_130000_add_cas_fields_to_users_table.php</code></div>
+        <div><strong class="font-semibold">Upgrading from 1.0.5 or older?</strong> Those versions added columns to your <code class="os-code-inline">users</code> table that are no longer used. See <a href="#old-columns" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">Columns added by older versions</a>. The package README lists everything else that has changed, under "Upgrading".</div>
     </div>
 
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Prefer to configure it by hand? Publish the config file with the <code class="os-code-inline">cas-client-config</code> tag and set the environment values shown below:</p>
@@ -99,11 +98,8 @@ php artisan migrate</code></pre>
 <span style="{{ $var }}">CAS_CALLBACK_URL</span>=<span style="{{ $str }}">https://your-app.example.com/cas/callback</span>
 <span style="{{ $var }}">CAS_CREATE_LOCAL_USERS</span>=<span style="{{ $num }}">true</span>
 
-<span style="{{ $com }}"># Optional — security &amp; behaviour</span>
-<span style="{{ $var }}">CAS_ENABLE_SIGNATURE_VALIDATION</span>=<span style="{{ $num }}">true</span>
-<span style="{{ $var }}">CAS_SIGNATURE_SECRET</span>=<span style="{{ $str }}">your-shared-signature-secret</span>
+<span style="{{ $com }}"># Optional</span>
 <span style="{{ $var }}">CAS_VERIFY_SSL</span>=<span style="{{ $num }}">true</span>
-<span style="{{ $var }}">CAS_USER_MODEL</span>=<span style="{{ $str }}">App\Models\User</span>
 <span style="{{ $var }}">CAS_USER_DASHBOARD</span>=<span style="{{ $str }}">/dashboard</span></code></pre>
     </div>
 
@@ -112,18 +108,21 @@ php artisan migrate</code></pre>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>config/cas-client.php</span></div>
         <pre><code><span style="{{ $kw }}">return</span> [
-    <span style="{{ $str }}">'server_url'</span>     => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_SERVER_URL'</span>, <span style="{{ $str }}">'http://127.0.0.1:8001'</span>),
+    <span style="{{ $com }}">// The address that answers by itself. Redirects are not followed</span>
+    <span style="{{ $str }}">'server_url'</span>    => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_SERVER_URL'</span>, <span style="{{ $str }}">'http://127.0.0.1:8001'</span>),
 
     <span style="{{ $com }}">// Client registered in ONE — id + secret (no username/password)</span>
     <span style="{{ $str }}">'client_id'</span>     => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CLIENT_ID'</span>),
     <span style="{{ $str }}">'client_secret'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CLIENT_SECRET'</span>),
 
-    <span style="{{ $com }}">// Where ONE redirects the browser after login</span>
+    <span style="{{ $com }}">// Where ONE redirects the browser after login. No other page accepts a token</span>
     <span style="{{ $str }}">'callback_url'</span>  => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CALLBACK_URL'</span>, <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'APP_URL'</span>) . <span style="{{ $str }}">'/cas/callback'</span>),
 
-    <span style="{{ $com }}">// HMAC SHA-256 request signing (optional, must match the server)</span>
+    <span style="{{ $com }}">// ONE ignores these two: it checks no request signatures</span>
     <span style="{{ $str }}">'enable_signature_validation'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_ENABLE_SIGNATURE_VALIDATION'</span>, <span style="{{ $num }}">true</span>),
     <span style="{{ $str }}">'signature_secret'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_SIGNATURE_SECRET'</span>),
+
+    <span style="{{ $com }}">// Keep verify_ssl on. The timeout is in seconds</span>
     <span style="{{ $str }}">'verify_ssl'</span>    => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_VERIFY_SSL'</span>, <span style="{{ $num }}">true</span>),
     <span style="{{ $str }}">'timeout'</span>       => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_TIMEOUT'</span>, <span style="{{ $num }}">30</span>),
 
@@ -135,18 +134,29 @@ php artisan migrate</code></pre>
         <span style="{{ $str }}">'user_dashboard'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_USER_DASHBOARD'</span>, <span style="{{ $str }}">'/dashboard'</span>),
     ],
 
-    <span style="{{ $com }}">// Local user provisioning</span>
+    <span style="{{ $com }}">// Local users, see section 3</span>
+    <span style="{{ $str }}">'local_login'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_LOCAL_LOGIN'</span>, <span style="{{ $num }}">true</span>),
     <span style="{{ $str }}">'user'</span> => [
         <span style="{{ $str }}">'create_local_users'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CREATE_LOCAL_USERS'</span>, <span style="{{ $num }}">true</span>),
-        <span style="{{ $str }}">'model'</span>              => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_USER_MODEL'</span>, <span style="{{ $str }}">'App\Models\Auth\User'</span>),
+        <span style="{{ $str }}">'model'</span>              => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_USER_MODEL'</span>), <span style="{{ $com }}">// empty: the model of your default guard</span>
         <span style="{{ $str }}">'defaults'</span>           => [<span style="{{ $str }}">'user_type'</span> => <span style="{{ $str }}">'Guest'</span>],
     ],
 
-    <span style="{{ $com }}">// Cache validated user data to cut calls to ONE</span>
+    <span style="{{ $com }}">// Password check for account linking, see section 7</span>
+    <span style="{{ $str }}">'credential_check'</span> => [
+        <span style="{{ $str }}">'enabled'</span>                  => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CREDENTIAL_CHECK_ENABLED'</span>, <span style="{{ $num }}">true</span>),
+        <span style="{{ $str }}">'max_failures'</span>             => <span style="{{ $num }}">5</span>,
+        <span style="{{ $str }}">'max_failures_per_address'</span> => <span style="{{ $num }}">50</span>,
+        <span style="{{ $str }}">'max_failures_per_account'</span> => <span style="{{ $num }}">20</span>,
+        <span style="{{ $str }}">'decay_seconds'</span>            => <span style="{{ $num }}">900</span>,
+    ],
+
+    <span style="{{ $com }}">// For API clients that send the same bearer token more than once</span>
     <span style="{{ $str }}">'cache'</span> => [
-        <span style="{{ $str }}">'enabled'</span> => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CACHE_ENABLED'</span>, <span style="{{ $num }}">true</span>),
-        <span style="{{ $str }}">'ttl'</span>     => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CACHE_TTL'</span>, <span style="{{ $num }}">3600</span>),
-        <span style="{{ $str }}">'prefix'</span>  => <span style="{{ $str }}">'cas_'</span>,
+        <span style="{{ $str }}">'enabled'</span>     => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CACHE_ENABLED'</span>, <span style="{{ $num }}">false</span>),
+        <span style="{{ $str }}">'ttl'</span>         => <span style="{{ $fn }}">env</span>(<span style="{{ $str }}">'CAS_CACHE_TTL'</span>, <span style="{{ $num }}">3600</span>),
+        <span style="{{ $str }}">'prefix'</span>      => <span style="{{ $str }}">'cas_'</span>,
+        <span style="{{ $str }}">'max_entries'</span> => <span style="{{ $num }}">1000</span>,
     ],
 ];</code></pre>
     </div>
@@ -155,14 +165,57 @@ php artisan migrate</code></pre>
 {{-- 3. Local user handling --}}
 <section id="model-setup" class="mb-12">
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">3. Local user handling</h2>
-    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">No trait or CAS-specific database columns are required. After ONE validates the callback token, the package keeps the CAS identity in the Laravel session and optionally signs in a matching local user by email.</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">No trait or CAS-specific database columns are required. After ONE validates the callback token, the package keeps the CAS identity in the Laravel session and signs in the local user with the same email address. Capitals do not matter. The local user comes from the model of your default guard in <code class="os-code-inline">config/auth.php</code>. Set <code class="os-code-inline">CAS_USER_MODEL</code> only if you have another model that reads the same table.</p>
 
     <div class="os-card os-card-pad">
         <ul class="text-sm text-[var(--color-ink-2)] leading-relaxed space-y-2 list-disc pl-5">
-            <li><code class="os-code-inline">CAS_CREATE_LOCAL_USERS=true</code> (default): if no matching user exists, create one using the model's existing <code class="os-code-inline">name</code>, <code class="os-code-inline">email</code>, and <code class="os-code-inline">password</code> fields.</li>
-            <li><code class="os-code-inline">CAS_CREATE_LOCAL_USERS=false</code>: only an existing local user with the same email can be signed in; missing users are rejected.</li>
-            <li>CAS roles, callback token, and remote user details remain in session/cache and are not written to the <code class="os-code-inline">users</code> table.</li>
+            <li><code class="os-code-inline">CAS_CREATE_LOCAL_USERS=true</code> (default): if no matching user exists, a row is stored in your <code class="os-code-inline">users</code> table with <code class="os-code-inline">name</code> (the username in ONE), <code class="os-code-inline">email</code> and <code class="os-code-inline">password</code> (the hash of a random password). It stays there until you delete it.</li>
+            <li><code class="os-code-inline">CAS_CREATE_LOCAL_USERS=false</code>: only an existing local user with the same email can sign in.</li>
+            <li><code class="os-code-inline">CAS_LOCAL_LOGIN=false</code>: the <code class="os-code-inline">users</code> table is not used at all. Set this if your app has none.</li>
+            <li>If the local login fails, nobody is signed in. The visitor sees a page with the reason and a link to try again. To change that page, run <code class="os-code-inline">php artisan vendor:publish --tag=cas-client-views</code>.</li>
+            <li>The session holds what ONE sent about the user (id, username, email) until sign-out. The callback token is never stored.</li>
         </ul>
+    </div>
+
+    <h3 class="text-sm font-semibold text-[var(--color-ink)] mt-6 mb-3">Linked accounts</h3>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">People can connect their ONE account with an account they already have in your application. ONE then sends the name of that account in both <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, together with <code class="os-code-inline">is_linked: true</code>. So <code class="os-code-inline">email</code> is not always an address. The package signs such a person in only if the name is the email address of a local user.</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">If you look for users in your own code, look for an existing account by name only if <code class="os-code-inline">is_linked</code> is <code class="os-code-inline">true</code>; otherwise recognise people by <code class="os-code-inline">id</code>, which never changes.</p>
+
+    <h3 class="text-sm font-semibold text-[var(--color-ink)] mt-6 mb-3">Accounts with an unconfirmed address</h3>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">If people can register in your application without confirming their email address, somebody can create an account with the address of another person. That person gets this account at their first sign-in through ONE, and whoever created it still knows its password. To prevent this, let your User model implement Laravel's <code class="os-code-inline">MustVerifyEmail</code>. As long as an address is not confirmed, each sign-in through ONE then gives the account a new random password. The package README says what else happens.</p>
+
+    <h3 id="old-columns" class="text-sm font-semibold text-[var(--color-ink)] mt-6 mb-3">Columns added by older versions</h3>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Versions up to 1.0.5 added <code class="os-code-inline">cas_user</code>, <code class="os-code-inline">cas_username</code>, <code class="os-code-inline">cas_token</code> and <code class="os-code-inline">cas_token_expires_at</code> to your <code class="os-code-inline">users</code> table. The package no longer uses them. It leaves them in place, because something of yours may use them. The package itself only ever wrote <code class="os-code-inline">cas_user</code>, which is 1 for users that it created; it left the other three empty.</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Update the package first, because older versions cannot create users without <code class="os-code-inline">cas_user</code>. Then check whether your own code uses the columns. <code class="os-code-inline">session('cas_user')</code> is the session, not the column. <code class="os-code-inline">CasUserTrait</code> in your User model only makes these columns fillable, so remove it when you drop them:</p>
+    <div class="os-codeblock mb-4">
+        <div class="os-codeblock-head"><span>Terminal</span></div>
+        <pre><code>grep -rnE "cas_(user|username|token|token_expires_at)|CasUserTrait" app config database resources routes tests</code></pre>
+    </div>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">If this number is not 0, your own code has written to them:</p>
+    <div class="os-codeblock mb-4">
+        <div class="os-codeblock-head"><span>SQL</span></div>
+        <pre><code>SELECT COUNT(*) FROM users
+WHERE cas_username IS NOT NULL OR cas_token IS NOT NULL OR cas_token_expires_at IS NOT NULL;</code></pre>
+    </div>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">If nothing needs them, back up the table and drop them with a migration of your own (<code class="os-code-inline">php artisan make:migration drop_cas_columns_from_users_table</code>):</p>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>..._drop_cas_columns_from_users_table.php</span></div>
+        <pre><code><span style="{{ $kw }}">public function</span> <span style="{{ $fn }}">up</span>()
+{
+    <span style="{{ $com }}">// New databases never had these columns</span>
+    <span style="{{ $var }}">$columns</span> = <span style="{{ $fn }}">array_filter</span>(
+        [<span style="{{ $str }}">'cas_user'</span>, <span style="{{ $str }}">'cas_username'</span>, <span style="{{ $str }}">'cas_token'</span>, <span style="{{ $str }}">'cas_token_expires_at'</span>],
+        <span style="{{ $kw }}">function</span> (<span style="{{ $var }}">$column</span>) {
+            <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">Schema</span>::<span style="{{ $fn }}">hasColumn</span>(<span style="{{ $str }}">'users'</span>, <span style="{{ $var }}">$column</span>);
+        }
+    );
+
+    <span style="{{ $kw }}">if</span> (<span style="{{ $var }}">$columns</span>) {
+        <span style="{{ $fn }}">Schema</span>::<span style="{{ $fn }}">table</span>(<span style="{{ $str }}">'users'</span>, <span style="{{ $kw }}">function</span> (<span style="{{ $fn }}">Blueprint</span> <span style="{{ $var }}">$table</span>) <span style="{{ $kw }}">use</span> (<span style="{{ $var }}">$columns</span>) {
+            <span style="{{ $var }}">$table</span>-><span style="{{ $fn }}">dropColumn</span>(<span style="{{ $fn }}">array_values</span>(<span style="{{ $var }}">$columns</span>));
+        });
+    }
+}</code></pre>
     </div>
 </section>
 
@@ -172,23 +225,42 @@ php artisan migrate</code></pre>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">The service provider registers two middleware aliases automatically, so there is no need to wire them up in <code class="os-code-inline">bootstrap/app.php</code>:</p>
 
     <ul class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-6 space-y-1.5 list-disc pl-5">
-        <li><code class="os-code-inline">cas.auth</code> &rarr; <code class="os-code-inline">CasSystem\LaravelClient\Middleware\CasAuthentication</code> — requires an authenticated CAS session.</li>
-        <li><code class="os-code-inline">cas.role</code> &rarr; <code class="os-code-inline">CasSystem\LaravelClient\Middleware\CasRole</code> — requires any of the listed roles.</li>
+        <li><code class="os-code-inline">cas.auth</code> &rarr; <code class="os-code-inline">CasSystem\<wbr>LaravelClient\<wbr>Middleware\<wbr>CasAuthentication</code> — requires an authenticated CAS session.</li>
+        <li><code class="os-code-inline">cas.role</code> &rarr; <code class="os-code-inline">CasSystem\<wbr>LaravelClient\<wbr>Middleware\<wbr>CasRole</code> — requires any of the listed roles, which your application has to add.</li>
     </ul>
 
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Apply them to your routes by alias:</p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>routes/web.php</span></div>
         <pre><code><span style="{{ $kw }}">use</span> <span style="{{ $fn }}">App\Http\Controllers\DashboardController</span>;
-<span style="{{ $kw }}">use</span> <span style="{{ $fn }}">App\Http\Controllers\AdminController</span>;
 
 <span style="{{ $com }}">// Any authenticated CAS user</span>
 <span style="{{ $fn }}">Route</span>::<span style="{{ $fn }}">middleware</span>([<span style="{{ $str }}">'cas.auth'</span>])-><span style="{{ $fn }}">group</span>(<span style="{{ $kw }}">function</span> () {
     <span style="{{ $fn }}">Route</span>::<span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'/dashboard'</span>, [<span style="{{ $fn }}">DashboardController</span>::<span style="{{ $kw }}">class</span>, <span style="{{ $str }}">'index'</span>]);
-});
+});</code></pre>
+    </div>
 
-<span style="{{ $com }}">// Restrict by role — user needs ANY of admin / manager</span>
-<span style="{{ $fn }}">Route</span>::<span style="{{ $fn }}">middleware</span>([<span style="{{ $str }}">'cas.auth'</span>, <span style="{{ $str }}">'cas.role:admin,manager'</span>])-><span style="{{ $fn }}">group</span>(<span style="{{ $kw }}">function</span> () {
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">ONE does not send roles. Role checks refuse everybody unless your application adds a role to the user itself. Do this in a middleware of your own that runs between <code class="os-code-inline">cas.auth</code> and <code class="os-code-inline">cas.role</code>:</p>
+    <div class="os-codeblock mb-6">
+        <div class="os-codeblock-head"><span>app/Http/Middleware/AddRoles.php</span></div>
+        <pre><code><span style="{{ $kw }}">public function</span> <span style="{{ $fn }}">handle</span>(<span style="{{ $fn }}">Request</span> <span style="{{ $var }}">$request</span>, <span style="{{ $fn }}">Closure</span> <span style="{{ $var }}">$next</span>)
+{
+    <span style="{{ $var }}">$user</span> = <span style="{{ $var }}">$request</span>->attributes-><span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'cas_user'</span>) ?: <span style="{{ $var }}">$request</span>-><span style="{{ $fn }}">session</span>()-><span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'cas_user'</span>);
+
+    <span style="{{ $com }}">// Your own rule. Here: a column "is_admin" of your users table</span>
+    <span style="{{ $var }}">$user</span>[<span style="{{ $str }}">'roles'</span>] = <span style="{{ $fn }}">optional</span>(<span style="{{ $var }}">$request</span>-><span style="{{ $fn }}">user</span>())->is_admin ? [<span style="{{ $str }}">'admin'</span>] : [];
+    <span style="{{ $var }}">$request</span>->attributes-><span style="{{ $fn }}">set</span>(<span style="{{ $str }}">'cas_user'</span>, <span style="{{ $var }}">$user</span>);
+
+    <span style="{{ $kw }}">return</span> <span style="{{ $var }}">$next</span>(<span style="{{ $var }}">$request</span>);
+}</code></pre>
+    </div>
+    <div class="os-codeblock mb-6">
+        <div class="os-codeblock-head"><span>routes/web.php</span></div>
+        <pre><code><span style="{{ $kw }}">use</span> <span style="{{ $fn }}">App\Http\Controllers\AdminController</span>;
+<span style="{{ $kw }}">use</span> <span style="{{ $fn }}">App\Http\Middleware\AddRoles</span>;
+
+<span style="{{ $com }}">// The user needs one of these roles: admin or manager</span>
+<span style="{{ $fn }}">Route</span>::<span style="{{ $fn }}">middleware</span>([<span style="{{ $str }}">'cas.auth'</span>, <span style="{{ $fn }}">AddRoles</span>::<span style="{{ $kw }}">class</span>, <span style="{{ $str }}">'cas.role:admin,manager'</span>])-><span style="{{ $fn }}">group</span>(<span style="{{ $kw }}">function</span> () {
     <span style="{{ $fn }}">Route</span>::<span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'/admin'</span>, [<span style="{{ $fn }}">AdminController</span>::<span style="{{ $kw }}">class</span>, <span style="{{ $str }}">'index'</span>]);
 });</code></pre>
     </div>
@@ -198,9 +270,10 @@ php artisan migrate</code></pre>
         <div class="os-codeblock-head"><span>Auto-registered routes</span></div>
         <pre><code><span style="{{ $fn }}">GET</span>   /cas/login      <span style="{{ $com }}">// cas.login   → redirects to ONE</span>
 <span style="{{ $fn }}">GET</span>   /cas/callback   <span style="{{ $com }}">// cas.callback → validates token, starts session</span>
-<span style="{{ $fn }}">POST</span>  /cas/logout     <span style="{{ $com }}">// cas.logout</span>
+<span style="{{ $fn }}">POST</span>  /cas/logout     <span style="{{ $com }}">// cas.logout  → ends the session in your application</span>
 <span style="{{ $fn }}">GET</span>   /cas/user       <span style="{{ $com }}">// cas.user    → current user as JSON</span></code></pre>
     </div>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mt-4">Signing out of your application does not end the session at ONE. To end that too, send the browser to <code class="os-code-inline">{CAS_SERVER_URL}/auth/logout</code>, where the person confirms it.</p>
 </section>
 
 {{-- 5. How the flow works --}}
@@ -211,30 +284,30 @@ php artisan migrate</code></pre>
     <ol class="space-y-4 mb-2">
         <li class="os-card os-card-pad flex gap-4">
             <span class="os-icon-tile os-icon-tile-ink shrink-0">1</span>
-            <div>
+            <div class="min-w-0 break-words">
                 <p class="text-sm font-semibold text-[var(--color-ink)] mb-1">Redirect to ONE</p>
-                <p class="text-sm text-[var(--color-muted)] leading-relaxed">A request to a <code class="os-code-inline">cas.auth</code> route with no session sends the browser to <code class="os-code-inline">GET {CAS_SERVER_URL}/sso/login?client_id=...</code>.</p>
+                <p class="text-sm text-[var(--color-muted)] leading-relaxed">A request to a <code class="os-code-inline">cas.auth</code> route with no session sends the browser to <code class="os-code-inline">GET {CAS_SERVER_URL}/sso/login?client_id=...</code>. The package keeps the requested page in the Laravel session. A login link can name a page of your site too: <code class="os-code-inline">/cas/login?return_url=/reports</code>.</p>
             </div>
         </li>
         <li class="os-card os-card-pad flex gap-4">
             <span class="os-icon-tile os-icon-tile-ink shrink-0">2</span>
-            <div>
+            <div class="min-w-0 break-words">
                 <p class="text-sm font-semibold text-[var(--color-ink)] mb-1">Callback with token</p>
                 <p class="text-sm text-[var(--color-muted)] leading-relaxed">ONE authenticates the user and redirects back to your registered <code class="os-code-inline">callback_url</code> with the JWT appended as <code class="os-code-inline">?token=...</code>.</p>
             </div>
         </li>
         <li class="os-card os-card-pad flex gap-4">
             <span class="os-icon-tile os-icon-tile-ink shrink-0">3</span>
-            <div>
+            <div class="min-w-0 break-words">
                 <p class="text-sm font-semibold text-[var(--color-ink)] mb-1">Server-to-server validation</p>
-                <p class="text-sm text-[var(--color-muted)] leading-relaxed">The package posts <code class="os-code-inline">{ token, client_id, client_secret }</code> to <code class="os-code-inline">POST {CAS_SERVER_URL}/api/sso/validate</code>. On <code class="os-code-inline">200</code> it receives <code class="os-code-inline">{ valid, user, expires_at }</code>. The token is single-use.</p>
+                <p class="text-sm text-[var(--color-muted)] leading-relaxed">The package posts <code class="os-code-inline">{ token, client_id, client_secret }</code> to <code class="os-code-inline">POST {CAS_SERVER_URL}<wbr>/api/sso/validate</code>. On <code class="os-code-inline">200</code> it receives <code class="os-code-inline">{ valid, user, expires_at }</code>. The token is single-use.</p>
             </div>
         </li>
         <li class="os-card os-card-pad flex gap-4">
             <span class="os-icon-tile os-icon-tile-ink shrink-0">4</span>
-            <div>
+            <div class="min-w-0 break-words">
                 <p class="text-sm font-semibold text-[var(--color-ink)] mb-1">Local session</p>
-                <p class="text-sm text-[var(--color-muted)] leading-relaxed">The validated user is cached and stored in the session (<code class="os-code-inline">cas_user</code>, <code class="os-code-inline">cas_token</code>). With <code class="os-code-inline">create_local_users</code> on, a matching <code class="os-code-inline">App\Models\User</code> is found or created and logged in via Laravel <code class="os-code-inline">Auth</code>.</p>
+                <p class="text-sm text-[var(--color-muted)] leading-relaxed">The session gets a new id and holds the validated user as <code class="os-code-inline">cas_user</code>. The token is not stored. The local user with the same email address is logged in via Laravel <code class="os-code-inline">Auth</code>; with <code class="os-code-inline">create_local_users</code> on, a missing one is created. Then the visitor goes to the page they asked for, or else to <code class="os-code-inline">CAS_USER_DASHBOARD</code>.</p>
             </div>
         </li>
     </ol>
@@ -244,18 +317,12 @@ php artisan migrate</code></pre>
 <section id="api" class="mb-12">
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">6. {{ $laravelGuide['sections']['examples'] }}</h2>
 
-    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Read the authenticated user from the session, or use the <code class="os-code-inline">CasClient</code> facade for role checks:</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Read the authenticated user from the session:</p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>app/Http/Controllers/DashboardController.php</span></div>
-        <pre><code><span style="{{ $kw }}">use</span> <span style="{{ $fn }}">CasSystem\LaravelClient\Facades\CasClient</span>;
-
-<span style="{{ $kw }}">public function</span> <span style="{{ $fn }}">index</span>(<span style="{{ $fn }}">Request</span> <span style="{{ $var }}">$request</span>)
+        <pre><code><span style="{{ $kw }}">public function</span> <span style="{{ $fn }}">index</span>(<span style="{{ $fn }}">Request</span> <span style="{{ $var }}">$request</span>)
 {
-    <span style="{{ $var }}">$user</span> = <span style="{{ $fn }}">session</span>(<span style="{{ $str }}">'cas_user'</span>); <span style="{{ $com }}">// ['id','username','email','name','roles' => [...]]</span>
-
-    <span style="{{ $kw }}">if</span> (<span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">userHasRole</span>(<span style="{{ $var }}">$user</span>, <span style="{{ $str }}">'admin'</span>)) {
-        <span style="{{ $com }}">// admin-only logic</span>
-    }
+    <span style="{{ $var }}">$user</span> = <span style="{{ $fn }}">session</span>(<span style="{{ $str }}">'cas_user'</span>); <span style="{{ $com }}">// ['id' => ..., 'username' => ..., 'email' => ...]</span>
 
     <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">view</span>(<span style="{{ $str }}">'dashboard'</span>, <span style="{{ $fn }}">compact</span>(<span style="{{ $str }}">'user'</span>));
 }</code></pre>
@@ -265,7 +332,7 @@ php artisan migrate</code></pre>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>resources/views/dashboard.blade.php</span></div>
         <pre><code><span style="{{ $kw }}">&#64;if</span>(<span style="{{ $fn }}">session</span>(<span style="{{ $str }}">'authenticated'</span>))
-    <span style="{{ $fn }}">&lt;p&gt;</span>Welcome, &#123;&#123; <span style="{{ $fn }}">session</span>(<span style="{{ $str }}">'cas_user.name'</span>) &#125;&#125;<span style="{{ $fn }}">&lt;/p&gt;</span>
+    <span style="{{ $fn }}">&lt;p&gt;</span>Welcome, &#123;&#123; <span style="{{ $fn }}">session</span>(<span style="{{ $str }}">'cas_user.username'</span>) &#125;&#125;<span style="{{ $fn }}">&lt;/p&gt;</span>
 
     <span style="{{ $fn }}">&lt;form method=</span><span style="{{ $str }}">"POST"</span> <span style="{{ $fn }}">action=</span><span style="{{ $str }}">"&#123;&#123; route('cas.logout') &#125;&#125;"</span><span style="{{ $fn }}">&gt;</span>
         <span style="{{ $kw }}">&#64;csrf</span>
@@ -276,7 +343,7 @@ php artisan migrate</code></pre>
 <span style="{{ $kw }}">&#64;endif</span></code></pre>
     </div>
 
-    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">For service-to-service issuance, mint a token for a known user with <code class="os-code-inline">generateSSOToken()</code> (the call is IP-whitelisted on the ONE side):</p>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">For service-to-service issuance, mint a token for a known user with <code class="os-code-inline">generateSSOToken()</code> (if ONE has an IP whitelist, your server's address must be on it):</p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>Service-to-service token</span></div>
         <pre><code><span style="{{ $kw }}">use</span> <span style="{{ $fn }}">CasSystem\LaravelClient\Facades\CasClient</span>;
@@ -291,11 +358,13 @@ php artisan migrate</code></pre>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Facade methods available on <code class="os-code-inline">CasClient</code> (backed by <code class="os-code-inline">CasAuthService</code>):</p>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>CasClient facade</span></div>
-        <pre><code><span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">getLoginUrl</span>(<span style="{{ $var }}">$returnUrl</span>);              <span style="{{ $com }}">// string login URL</span>
+        <pre><code><span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">getLoginUrl</span>();                      <span style="{{ $com }}">// string login URL</span>
 <span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">validateToken</span>(<span style="{{ $var }}">$token</span>);              <span style="{{ $com }}">// ?array user, validates server-side</span>
-<span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">getUserFromToken</span>(<span style="{{ $var }}">$token</span>);           <span style="{{ $com }}">// ?array cached user</span>
+<span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">getUserFromToken</span>(<span style="{{ $var }}">$token</span>);           <span style="{{ $com }}">// ?array, null unless the cache is on</span>
 <span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">generateSSOToken</span>(<span style="{{ $var }}">$username</span>);        <span style="{{ $com }}">// ?array service-to-service</span>
-<span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">logout</span>(<span style="{{ $var }}">$token</span>);                     <span style="{{ $com }}">// bool</span>
+<span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">logout</span>(<span style="{{ $var }}">$token</span>);                     <span style="{{ $com }}">// bool, tells ONE. The session there goes on</span>
+
+<span style="{{ $com }}">// These read $user['roles'], which your application has to add, see section 4</span>
 <span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">userHasRole</span>(<span style="{{ $var }}">$user</span>, <span style="{{ $str }}">'admin'</span>);
 <span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">userHasAnyRole</span>(<span style="{{ $var }}">$user</span>, [<span style="{{ $str }}">'admin'</span>, <span style="{{ $str }}">'manager'</span>]);
 <span style="{{ $fn }}">CasClient</span>::<span style="{{ $fn }}">userHasAllRoles</span>(<span style="{{ $var }}">$user</span>, [<span style="{{ $str }}">'user'</span>, <span style="{{ $str }}">'verified'</span>]);</code></pre>
@@ -304,7 +373,7 @@ php artisan migrate</code></pre>
     <div class="os-alert os-alert-success mt-6">
         <i class="fas fa-check-circle mt-0.5"></i>
         <div>
-            <strong class="font-semibold">Done.</strong> Your Laravel app now authenticates against ONE. Unauthenticated visitors to <code class="os-code-inline">cas.auth</code> routes are redirected to ONE and returned with an authenticated session. Serve over HTTPS in production and keep <code class="os-code-inline">CAS_CLIENT_SECRET</code> server-side only.
+            <strong class="font-semibold">Done.</strong> Your Laravel app now authenticates against ONE. Unauthenticated visitors to <code class="os-code-inline">cas.auth</code> routes are redirected to ONE and come back signed in. Serve over HTTPS in production and keep <code class="os-code-inline">CAS_CLIENT_SECRET</code> server-side only.
         </div>
     </div>
 </section>
@@ -315,7 +384,10 @@ php artisan migrate</code></pre>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
         When a user links a client account in the CAS dashboard whose username or email differs from their own CAS identity,
         CAS requires their password and validates it server-to-server by calling <code class="os-code-inline">POST /auth/validate</code>
-        with <code class="os-code-inline">{"username": "...", "password": "..."}</code>.
+        with <code class="os-code-inline">{"username": "...", "password": "..."}</code>. The reply only says whether the password is right:
+        nobody is signed in, and no user data is returned. After 5 wrong passwords for one username, or 50 in total, the calling address has to wait 15 minutes.
+        After 20 wrong passwords for one account from all addresses, even the right one is refused during that time.
+        If your users do not link accounts, switch the endpoint off with <code class="os-code-inline">CAS_CREDENTIAL_CHECK_ENABLED=false</code>.
     </p>
     <div class="os-alert os-alert-success mb-4">
         <i class="fas fa-check-circle mt-0.5"></i>
@@ -326,17 +398,13 @@ php artisan migrate</code></pre>
         </div>
     </div>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
-        Just make sure your <code class="os-code-inline">.env</code> points to the right User model and base CAS URL:
+        Just make sure that your <code class="os-code-inline">.env</code> names the base URL of the CAS server. The accounts are those of your default guard in <code class="os-code-inline">config/auth.php</code>:
     </p>
     <div class="os-codeblock mb-4">
         <div class="os-codeblock-head"><span>.env</span></div>
         <pre><code><span style="{{ $com }}"># Base URL only — do NOT append /cas/callback</span>
-CAS_SERVER_URL=https://cas.muninfosys.com
-CAS_CALLBACK_URL=https://your-app.com/cas/callback
-
-<span style="{{ $com }}"># Defaults to App\Models\User (use App\User on Laravel 7, or your custom model namespace)</span>
-CAS_USER_MODEL=App\Models\User
-CAS_USER_DASHBOARD=/dashboard</code></pre>
+CAS_SERVER_URL=https://your-cas-server.com
+CAS_CALLBACK_URL=https://your-app.com/cas/callback</code></pre>
     </div>
     <div class="os-alert os-alert-info">
         <i class="fas fa-circle-info mt-0.5"></i>

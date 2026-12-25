@@ -6,7 +6,7 @@
 //!   CAS SSO (browser redirect → single-use JWT validated server-to-server):
 //!     GET  /auth/login    -> redirect to {CAS}/sso/login?client_id=rust-sample
 //!     GET  /cas/callback  -> validate ?token=... once, create our OWN session
-//!     POST /auth/logout   -> clear the session (best-effort notify CAS)
+//!     POST /auth/logout   -> clear the session (the one at CAS stays, see README)
 //!
 //!   Local accounts (SQLite store, Argon2-hashed, seeded rajan/demo):
 //!     GET  /login   -> render a small username+password form
@@ -14,6 +14,8 @@
 //!                      (b) CAS link-validation contract: when the body contains
 //!                          `client_validation`, return JSON {"success": bool}
 //!                          WITHOUT creating a session (200 valid / 401 invalid)
+//!                      After too many wrong passwords, both get a 429 for a while,
+//!                      see guess_limit.rs.
 //!
 //!   Shared:
 //!     GET  /            -> home; shows who you are (local OR CAS) + logout
@@ -23,22 +25,24 @@
 //! the app does not care how you signed in.
 
 mod db;
+mod guess_limit;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, net::SocketAddr};
 
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
     Json, Router,
 };
 use serde_json::json;
-use tower_sessions::{MemoryStore, Session, SessionManagerLayer};
+use tower_sessions::{cookie::SameSite, MemoryStore, Session, SessionManagerLayer};
 
 use db::Db;
-use rust_cas_client::{CasClient, CasConfig};
+use guess_limit::GuessLimit;
+use rust_cas_client::{CasClient, CasConfig, CasUser};
 
 /// Session keys. A single session is shared by both auth paths.
 const SESSION_USER: &str = "user"; // display name
@@ -50,6 +54,7 @@ const SESSION_CAS_USER: &str = "cas_user"; // serialized CasUser (for the home p
 struct AppState {
     cas: CasClient,
     db: Db,
+    guesses: GuessLimit,
 }
 
 #[tokio::main]
@@ -70,8 +75,9 @@ async fn main() {
     // deployment). Empty -> the client falls back to `server_url`.
     let public_url = std::env::var("CAS_PUBLIC_URL").unwrap_or_default();
     let client_id = std::env::var("CAS_CLIENT_ID").unwrap_or_else(|_| "rust-sample".into());
-    let client_secret =
-        std::env::var("CAS_CLIENT_SECRET").unwrap_or_else(|_| "demo-secret-rust".into());
+    // No fallback: a secret that is printed in a public sample is not a secret.
+    let client_secret = std::env::var("CAS_CLIENT_SECRET")
+        .expect("CAS_CLIENT_SECRET is not set, see .env.example");
     let callback_url = std::env::var("CAS_CALLBACK_URL")
         .unwrap_or_else(|_| "http://localhost:9111/cas/callback".into());
     let port: u16 = std::env::var("PORT")
@@ -96,12 +102,21 @@ async fn main() {
 
     let db = Db::init(&db_path).expect("failed to open/seed the SQLite user store");
 
-    let state = AppState { cas, db };
+    let state = AppState {
+        cas,
+        db,
+        guesses: GuessLimit::default(),
+    };
 
     // In-memory session store is fine for a demo (cookie-backed session id).
     let session_layer = SessionManagerLayer::new(MemoryStore::default())
         .with_name("rust_sample_session")
-        .with_secure(false); // demo over plain HTTP
+        // Not the default, Strict: CAS is another site, and a browser that comes back from
+        // there would not send a Strict cookie. Lax cookies are still not sent with POSTs
+        // from other sites, which is why logout is a POST.
+        .with_same_site(SameSite::Lax)
+        // Only send the cookie over HTTPS when that is how browsers reach this app.
+        .with_secure(state.cas.callback_url().starts_with("https://"));
 
     let app = Router::new()
         .route("/", get(home))
@@ -110,8 +125,6 @@ async fn main() {
         .route("/auth/login", get(cas_login))
         .route("/cas/callback", get(cas_callback))
         .route("/auth/logout", post(logout))
-        // Convenience GET logout for the browser link on the home page.
-        .route("/logout", get(logout))
         .with_state(state)
         .layer(session_layer);
 
@@ -120,6 +133,8 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&addr)
         .await
         .expect("failed to bind port");
+    // With the address of each visitor, for the limit in POST /login.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, app).await.expect("server error");
 }
 
@@ -205,6 +220,7 @@ async fn login_form() -> Html<String> {
 ///       on failure re-render the form with an error (HTTP 401).
 async fn login_post(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     session: Session,
     headers: HeaderMap,
     body: Bytes,
@@ -217,30 +233,41 @@ async fn login_post(
     let is_validation_call =
         fields.contains_key("client_validation") || wants_json(&headers);
 
-    let valid = state.db.verify_credentials(username, password);
+    // Behind a proxy, take the address from the header that the proxy sets, with the crate
+    // axum-client-ip (0.6 for axum 0.7). Otherwise all visitors count as one address.
+    let address = peer.ip();
+    let allowed = state.guesses.try_count(username, address);
+    let valid = if allowed {
+        state.db.verify_credentials(username, password)
+    } else {
+        None
+    };
+    if valid.is_some() {
+        state.guesses.take_back(username, address);
+    }
+    let (refused, error) = if allowed {
+        (StatusCode::UNAUTHORIZED, "Invalid username or password.")
+    } else {
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many wrong passwords. Please try again in 15 minutes.",
+        )
+    };
 
     // ---- (1) CAS link-validation contract -------------------------------
     if is_validation_call {
         return if valid.is_some() {
             (StatusCode::OK, Json(json!({ "success": true }))).into_response()
         } else {
-            (StatusCode::UNAUTHORIZED, Json(json!({ "success": false }))).into_response()
+            (refused, Json(json!({ "success": false }))).into_response()
         };
         // NOTE: no session is created for the validation call.
     }
 
     // ---- (2) Normal browser login --------------------------------------
     match valid {
-        Some(user) => {
-            let _ = session.insert(SESSION_USER, user.username.clone()).await;
-            let _ = session.insert(SESSION_METHOD, "local").await;
-            Redirect::to("/").into_response()
-        }
-        None => (
-            StatusCode::UNAUTHORIZED,
-            Html(page(&login_form_html(Some("Invalid username or password.")))),
-        )
-            .into_response(),
+        Some(user) => start_session(&session, &user.username, "local", None).await,
+        None => (refused, Html(page(&login_form_html(Some(error))))).into_response(),
     }
 }
 
@@ -274,25 +301,49 @@ async fn cas_callback(
             } else {
                 user.id.to_string()
             };
-            let _ = session.insert(SESSION_USER, display).await;
-            let _ = session.insert(SESSION_METHOD, "cas").await;
-            let _ = session
-                .insert(SESSION_CAS_USER, serde_json::to_value(&user).unwrap_or_default())
-                .await;
-            Redirect::to("/").into_response()
+            start_session(&session, &display, "cas", Some(&user)).await
         }
         Ok(None) => (
             StatusCode::UNAUTHORIZED,
             error_page("CAS rejected the token (invalid, expired, or already used)."),
         )
             .into_response(),
-        Err(e) => error_page(&format!("CAS validation request failed: {e}")),
+        Err(e) => {
+            // The error names the internal address of the CAS server: log it, do not show it.
+            tracing::error!("CAS validation request failed: {e}");
+            error_page("The CAS server could not be reached. Please try again later.")
+        }
     }
 }
 
-async fn logout(State(state): State<AppState>, session: Session) -> Response {
-    // Best-effort CAS notification; clear our own session regardless.
-    let _ = state.cas.logout().await;
+/// Store who signed in and redirect home.
+///
+/// The session is emptied and gets a new id first, so that an id someone planted in the
+/// browser before the login is worthless after it. (`flush()` would keep the old id.) If
+/// that fails, nobody is signed in.
+async fn start_session(
+    session: &Session,
+    user: &str,
+    method: &str,
+    cas_user: Option<&CasUser>,
+) -> Response {
+    let stored = async {
+        session.clear().await;
+        session.cycle_id().await?;
+        session.insert(SESSION_USER, user).await?;
+        session.insert(SESSION_METHOD, method).await?;
+        if let Some(cas_user) = cas_user {
+            session.insert(SESSION_CAS_USER, cas_user).await?;
+        }
+        Ok::<(), tower_sessions::session::Error>(())
+    };
+    match stored.await {
+        Ok(()) => Redirect::to("/").into_response(),
+        Err(_) => error_page("Could not start a session."),
+    }
+}
+
+async fn logout(session: Session) -> Response {
     let _ = session.flush().await;
     Redirect::to("/").into_response()
 }

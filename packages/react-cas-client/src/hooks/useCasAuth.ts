@@ -1,6 +1,6 @@
 import { useContext } from 'react';
-import { CasContext } from '../CasProvider';
-import type { CasContextValue } from '../types';
+import { CasContext } from '../CasProvider.js';
+import type { CasContextValue } from '../types.js';
 
 /**
  * Hook that provides the full CAS authentication state and actions.

@@ -65,9 +65,10 @@
         </form>
 
         <div class="demo">
-            <strong>Demo accounts:</strong>
+            <strong>Demo accounts, for this sample only:</strong>
             <code>rajan</code> / <code>rajan123</code> &nbsp;·&nbsp;
-            <code>demo</code> / <code>demo123</code>
+            <code>demo</code> / <code>demo123</code><br>
+            Everybody can read these passwords. Remove the accounts from any real app.
         </div>
 
         <div class="divider">or</div>

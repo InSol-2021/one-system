@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Net;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
@@ -20,7 +20,7 @@ public class CasClient
     private readonly CasConfig _config;
     private readonly HttpClient _http;
     private readonly ILogger<CasClient>? _logger;
-    private readonly ConcurrentDictionary<string, CacheEntry> _cache = new();
+    private readonly TokenCache _tokenCache;
 
     public CasClient(CasConfig config, ILogger<CasClient>? logger = null)
     {
@@ -31,12 +31,19 @@ public class CasClient
         if (string.IsNullOrEmpty(config.ClientId)) throw new ArgumentException("ClientId is required");
         if (string.IsNullOrEmpty(config.ClientSecret)) throw new ArgumentException("ClientSecret is required");
 
-        _http = new HttpClient
+        // These calls carry no user state, so cookies the CAS server sets are dropped.
+        // A redirect would hand token and client secret to another server.
+        _http = new HttpClient(new HttpClientHandler { UseCookies = false, AllowAutoRedirect = false })
         {
-            BaseAddress = new Uri(config.ServerUrl.TrimEnd('/')),
+            // The slash at the end keeps a path in ServerUrl, as in https://example.com/cas.
+            BaseAddress = new Uri(config.ServerUrl.TrimEnd('/') + "/"),
             Timeout = TimeSpan.FromSeconds(config.TimeoutSeconds)
         };
         _http.DefaultRequestHeaders.Add("Accept", "application/json");
+
+        _tokenCache = new TokenCache(config.TokenCacheTtlSeconds);
+        if (config.EnableSignatureValidation && !SignsRequests)
+            _logger?.LogWarning("CAS request signing is on but SignatureSecret is empty: requests are sent unsigned");
     }
 
     /// <summary>Generate CAS SSO login URL.</summary>
@@ -57,6 +64,10 @@ public class CasClient
     }
 
     /// <summary>Generate SSO token for a user via client credentials.</summary>
+    /// <remarks>
+    /// The token is returned for immediate use. The SDK does not keep it, and you should not
+    /// store or log it either.
+    /// </remarks>
     public async Task<Dictionary<string, object>?> GenerateSSOTokenAsync(string username)
     {
         try
@@ -78,16 +89,23 @@ public class CasClient
                 var data = JsonSerializer.Deserialize<Dictionary<string, object>>(json);
                 if (data != null && data.ContainsKey("token")) return data;
             }
+            _logger?.LogWarning("CAS SSO token generation refused: HTTP {Status}{Redirect}",
+                (int)response.StatusCode, RedirectHint(response));
             return null;
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "CAS SSO token generation failed");
+            _logger?.LogError("CAS SSO token generation failed: {Error}", ex.GetType().Name);
             return null;
         }
     }
 
     /// <summary>Validate SSO token with CAS server.</summary>
+    /// <remarks>
+    /// Always asks the server and never answers from the cache. The server accepts each token
+    /// once, so a replayed callback URL returns null. The token has no use after this call:
+    /// keep the user in your session, not the token.
+    /// </remarks>
     public async Task<Dictionary<string, object>?> ValidateTokenAsync(string token)
     {
         try
@@ -103,59 +121,70 @@ public class CasClient
             var request = CreateRequest(HttpMethod.Post, "/api/validate-token", requestData, timestamp);
             var response = await _http.SendAsync(request);
 
-            if (response.IsSuccessStatusCode)
+            if (response.StatusCode == HttpStatusCode.OK)
             {
                 var json = await response.Content.ReadAsStringAsync();
                 using var doc = JsonDocument.Parse(json);
-                var isValid = !doc.RootElement.TryGetProperty("valid", out var validElem)
-                              || validElem.ValueKind != JsonValueKind.False;
-                if (isValid && doc.RootElement.TryGetProperty("user", out var userElem))
+                // Success is exactly {"valid": true, "user": {"id": ..., "username": "...", ...}}.
+                // A missing "valid", or any other value than true, is a failure.
+                if (doc.RootElement.ValueKind == JsonValueKind.Object
+                    && doc.RootElement.TryGetProperty("valid", out var valid) && valid.ValueKind == JsonValueKind.True
+                    && doc.RootElement.TryGetProperty("user", out var userElem) && IsUser(userElem))
                 {
-                    var user = JsonSerializer.Deserialize<Dictionary<string, object>>(userElem.GetRawText());
-                    if (user != null)
-                    {
-                        var cacheKey = ComputeMd5(token);
-                        _cache[cacheKey] = new CacheEntry(user, DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeMilliseconds());
-                        return user;
-                    }
+                    var user = JsonSerializer.Deserialize<Dictionary<string, object>>(userElem.GetRawText())!;
+                    _tokenCache.Put(token, user);
+                    return user;
                 }
             }
+            _logger?.LogWarning("CAS token validation refused: HTTP {Status}{Redirect}",
+                (int)response.StatusCode, RedirectHint(response));
             return null;
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "CAS token validation failed");
+            _logger?.LogError("CAS token validation failed: {Error}", ex.GetType().Name);
             return null;
         }
     }
 
     /// <summary>Get cached user data from token.</summary>
-    public Dictionary<string, object>? GetUserFromToken(string token)
-    {
-        var key = ComputeMd5(token);
-        if (_cache.TryGetValue(key, out var entry) && entry.Expires > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
-            return entry.Data;
-        _cache.TryRemove(key, out _);
-        return null;
-    }
+    /// <remarks>
+    /// Returns null unless <see cref="CasConfig.TokenCacheTtlSeconds"/> is set. This is for the
+    /// Bearer branch of the middleware. Never use it in a login callback: it answers for tokens
+    /// that were already used.
+    /// </remarks>
+    public Dictionary<string, object>? GetUserFromToken(string token) => _tokenCache.Get(token);
 
     /// <summary>Logout from CAS server.</summary>
+    /// <remarks>
+    /// The call comes from your server, not from the user's browser, so it does not end the
+    /// user's session at One System. End your own session first. To end the other one too, send
+    /// the browser to <c>{CAS URL}/auth/logout</c>, where the person confirms it.
+    /// </remarks>
+    /// <param name="token">
+    /// Token to remove from the opt-in cache. It is not sent to the server, and there is no need
+    /// to keep a token just for this call.
+    /// </param>
     public async Task<bool> LogoutAsync(string? token = null)
     {
         try
         {
-            if (token != null) _cache.TryRemove(ComputeMd5(token), out _);
-            var response = await _http.PostAsync("/api/logout", new StringContent("{}", Encoding.UTF8, "application/json"));
+            if (token != null) _tokenCache.Evict(token);
+            var response = await _http.PostAsync("api/logout", new StringContent("{}", Encoding.UTF8, "application/json"));
             return response.IsSuccessStatusCode;
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "CAS logout failed");
+            _logger?.LogError("CAS logout failed: {Error}", ex.GetType().Name);
             return false;
         }
     }
 
     /// <summary>Check if user has a specific role.</summary>
+    /// <remarks>
+    /// One System sends no roles. The check fails unless your application has added
+    /// <c>roles</c>, a list of strings, to the user that it stores in the session as JSON.
+    /// </remarks>
     public static bool UserHasRole(Dictionary<string, object> user, string role)
     {
         if (user.TryGetValue("roles", out var rolesObj) && rolesObj is JsonElement elem)
@@ -187,17 +216,34 @@ public class CasClient
 
     // --- Internal ---
 
+    private static bool IsUser(JsonElement user) =>
+        user.ValueKind == JsonValueKind.Object
+        && user.TryGetProperty("id", out var id) && id.ValueKind != JsonValueKind.Null && id.ToString() != ""
+        && user.TryGetProperty("username", out var name) && name.ValueKind == JsonValueKind.String && name.GetString() != "";
+
+    /// <summary>Empty unless the reply is a redirect.</summary>
+    /// <remarks>The full address stays out of the log: it can hold the token.</remarks>
+    private string RedirectHint(HttpResponseMessage response)
+    {
+        if ((int)response.StatusCode is < 300 or > 399 || response.Headers.Location is not { } location) return "";
+        var target = new Uri(_http.BaseAddress!, location).GetComponents(UriComponents.SchemeAndServer, UriFormat.UriEscaped);
+        return $". It redirects to {target}. Set ServerUrl to the address that answers without a redirect";
+    }
+
+    private bool SignsRequests =>
+        _config.EnableSignatureValidation && !string.IsNullOrEmpty(_config.SignatureSecret);
+
     private HttpRequestMessage CreateRequest(HttpMethod method, string uri, Dictionary<string, string> data, long timestamp)
     {
         var json = JsonSerializer.Serialize(data);
-        var req = new HttpRequestMessage(method, uri)
+        var req = new HttpRequestMessage(method, uri.TrimStart('/'))
         {
             Content = new StringContent(json, Encoding.UTF8, "application/json")
         };
         req.Headers.Add("X-Client-ID", _config.ClientId);
         req.Headers.Add("X-Timestamp", timestamp.ToString());
 
-        if (_config.EnableSignatureValidation)
+        if (SignsRequests)
             req.Headers.Add("X-Signature", GenerateSignature(method.Method, uri, json, timestamp));
 
         return req;
@@ -211,17 +257,6 @@ public class CasClient
         return "sha256=" + ToHexLower(hash);
     }
 
-    private static string ComputeMd5(string input)
-    {
-#if NET5_0_OR_GREATER
-        var hash = MD5.HashData(Encoding.UTF8.GetBytes(input));
-#else
-        using var md5 = MD5.Create();
-        var hash = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
-#endif
-        return ToHexLower(hash);
-    }
-
     private static string ToHexLower(byte[] bytes)
     {
 #if NET5_0_OR_GREATER
@@ -229,17 +264,5 @@ public class CasClient
 #else
         return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
 #endif
-    }
-
-    private sealed class CacheEntry
-    {
-        public Dictionary<string, object> Data { get; }
-        public long Expires { get; }
-
-        public CacheEntry(Dictionary<string, object> data, long expires)
-        {
-            Data = data;
-            Expires = expires;
-        }
     }
 }

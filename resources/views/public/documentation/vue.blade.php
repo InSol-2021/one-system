@@ -79,8 +79,9 @@
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">2. {{ $vueGuide['sections']['setup'] }}</h2>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
         Install <code class="os-code-inline">@cas-system/vue-cas-client</code> from the public npm registry. It
-        requires <code class="os-code-inline">vue ≥ 3.4</code>; <code class="os-code-inline">vue-router ≥ 4.4</code>
-        and <code class="os-code-inline">pinia ≥ 2.2</code> are optional peers.
+        requires <code class="os-code-inline">vue ≥ 3.4</code> and <code class="os-code-inline">pinia ≥ 2.2</code>. npm
+        and pnpm install Pinia by themselves. <code class="os-code-inline">vue-router ≥ 4.4</code> is needed only for the
+        router guard.
     </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>Terminal — package manager</span></div>
@@ -88,7 +89,7 @@
 npm install @cas-system/vue-cas-client
 
 # yarn
-yarn add @cas-system/vue-cas-client
+yarn add @cas-system/vue-cas-client pinia
 
 # pnpm
 pnpm add @cas-system/vue-cas-client</code></pre>
@@ -122,9 +123,9 @@ VITE_CAS_VALIDATE_URL=/api/auth/validate</code></pre>
         <div class="os-codeblock-head"><span>.env — backend (secret, server-only)</span></div>
         <pre><code>CAS_BASE=https://cas.example.com
 CAS_CLIENT_ID=my-vue-app
-CAS_CLIENT_SECRET=your_hashed_client_secret   # shown once on creation/regeneration</code></pre>
+CAS_CLIENT_SECRET=your_client_secret   # shown once on creation/regeneration</code></pre>
     </div>
-    <div class="rounded-xl border border-[var(--color-line)] overflow-hidden">
+    <div class="rounded-xl border border-[var(--color-line)] overflow-x-auto">
         <table class="w-full text-sm">
             <thead class="bg-[var(--color-surface-2)] text-[var(--color-muted)]">
                 <tr>
@@ -146,8 +147,8 @@ CAS_CLIENT_SECRET=your_hashed_client_secret   # shown once on creation/regenerat
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5"><code class="os-code-inline">callbackUrl</code></td>
-                    <td class="px-4 py-2.5">No</td>
-                    <td class="px-4 py-2.5">Defaults to <code class="os-code-inline">{{ '{origin}' }}/auth/callback</code>. Must match the registered callback.</td>
+                    <td class="px-4 py-2.5">Recommended</td>
+                    <td class="px-4 py-2.5">The callback URL that is registered for your client. The CAS server always returns there. With this setting, the SDK handles <code class="os-code-inline">?token=</code> only on that page, and leaves a <code class="os-code-inline">token</code> parameter of your own app alone, for example in an invitation link. Without it, every page counts as the callback page.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5"><code class="os-code-inline">backendValidateUrl</code></td>
@@ -165,7 +166,8 @@ CAS_CLIENT_SECRET=your_hashed_client_secret   # shown once on creation/regenerat
         Install <code class="os-code-inline">CasPlugin</code> once in <code class="os-code-inline">main.ts</code>. It
         provides the reactive auth context that the composables and router guard read from. By default
         (<code class="os-code-inline">autoHandleCallback: true</code>) the plugin will detect a <code class="os-code-inline">?token=</code>
-        in the URL on install and validate it automatically.
+        on the callback page on install and validate it automatically. A token that is refused does not end the session of
+        a user who was signed in before. Install the plugin before the router. Otherwise the router still sees the token.
     </p>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>main.ts</span></div>
@@ -192,7 +194,8 @@ app.mount('#app');</code></pre>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
         <code class="os-code-inline">useCasAuth()</code> exposes the reactive auth state and the
         <code class="os-code-inline">login</code> / <code class="os-code-inline">logout</code> /
-        <code class="os-code-inline">handleCallback</code> actions. Call it inside any component below the plugin.
+        <code class="os-code-inline">handleCallback</code> / <code class="os-code-inline">consumeReturnUrl</code> actions.
+        Call it inside any component below the plugin.
     </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>components/AuthButton.vue</span></div>
@@ -211,6 +214,25 @@ const { user, isAuthenticated, isLoading, login, logout } = useCasAuth();
   &lt;button v-else @click="login()"&gt;Login with SSO&lt;/button&gt;
 &lt;/template&gt;</code></pre>
     </div>
+    <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
+        <code class="os-code-inline">logout('/bye')</code> first forgets the user in this browser. Then it tells One System,
+        and opens the address you give. It also does so when One System does not answer within 10 seconds. The address must
+        belong to your app. Without an address, or with one of another site, the start page opens. If your backend has a
+        session of its own, end that too.
+    </p>
+    <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
+        <strong>Signing out of your application does not end the session at One System.</strong>
+        To end that too, send the browser to <code class="os-code-inline">{CAS URL}/auth/logout</code>, where the person
+        confirms it. For example, put a link to it on the page that opens after the sign-out.
+    </p>
+    <p class="text-[var(--color-ink-2)] leading-relaxed mb-6">
+        <code class="os-code-inline">logout()</code> also calls <code class="os-code-inline">POST {CAS URL}/api/logout</code>.
+        From another site that changes nothing, although the answer is a success, because the browser does not send the
+        cookie of One System along. Between addresses of the same site, like
+        <code class="os-code-inline">app.example.com</code> and <code class="os-code-inline">sso.example.com</code>, it ends
+        the session at One System, if the origin of your application is in
+        <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> of One System.
+    </p>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
         <code class="os-code-inline">useCasUser()</code> is a user-focused composable with reactive role checks —
         <code class="os-code-inline">hasRole</code>, <code class="os-code-inline">hasAnyRole</code>, and
@@ -235,6 +257,18 @@ const canManageContent = hasAnyRole(['admin', 'editor']);
   &lt;/nav&gt;
 &lt;/template&gt;</code></pre>
     </div>
+    <div class="os-alert mt-6">
+        <div class="flex items-start gap-2">
+            <i class="fas fa-user-tag mt-0.5"></i>
+            <div class="text-sm">
+                <strong>One System does not send roles.</strong> Role checks refuse everybody unless your application adds a
+                role to the user itself. Your backend can do that in its answer to the browser, for example
+                <code class="os-code-inline">{ "user": { "id": 7, "username": "jane", "email": "jane@example.com", "roles": ["admin"] } }</code>.
+                The same holds for <code class="os-code-inline">meta.roles</code> of the router guard and for
+                <code class="os-code-inline">roles</code> of <code class="os-code-inline">&lt;CasProtectedView&gt;</code>.
+            </div>
+        </div>
+    </div>
 </section>
 
 <section id="router" class="mb-12">
@@ -243,7 +277,10 @@ const canManageContent = hasAnyRole(['admin', 'editor']);
         Mark protected routes with <code class="os-code-inline">meta.requiresAuth</code> (and optional
         <code class="os-code-inline">meta.roles</code>), then attach <code class="os-code-inline">createCasAuthGuard()</code>.
         Pull the shared CAS context off the app's provides using the exported
-        <code class="os-code-inline">CAS_AUTH_KEY</code>.
+        <code class="os-code-inline">CAS_AUTH_KEY</code>. Whoever is not signed in is sent to One System. The guard keeps
+        the address of the page, and your callback page gets it from
+        <code class="os-code-inline">consumeReturnUrl()</code>. The callback page itself must be public, so that it can
+        show an error.
     </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>router/index.ts</span></div>
@@ -253,7 +290,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', component: () =&gt; import('../views/Home.vue') },
-    { path: '/auth/callback', component: () =&gt; import('../views/AuthCallback.vue') },
+    { path: '/auth/callback', component: () =&gt; import('../views/AuthCallback.vue') }, // stays public
     {
       path: '/dashboard',
       component: () =&gt; import('../views/Dashboard.vue'),
@@ -262,7 +299,7 @@ export const router = createRouter({
     {
       path: '/admin',
       component: () =&gt; import('../views/Admin.vue'),
-      meta: { requiresAuth: true, roles: ['admin'] },
+      meta: { requiresAuth: true, roles: ['admin'] }, // your backend adds the roles
     },
   ],
 });</code></pre>
@@ -275,6 +312,7 @@ import { router } from './router';
 app.use(CasPlugin, {
   serverUrl:          import.meta.env.VITE_CAS_BASE_URL,
   clientId:           import.meta.env.VITE_CAS_CLIENT_ID,
+  callbackUrl:        import.meta.env.VITE_CAS_CALLBACK_URL,
   backendValidateUrl: import.meta.env.VITE_CAS_VALIDATE_URL,
 });
 
@@ -288,6 +326,7 @@ router.beforeEach(createCasAuthGuard(casContext, {
 app.use(router);
 app.mount('#app');</code></pre>
     </div>
+    @include('public.documentation.partials.browser-guard-note')
 </section>
 
 <section id="pinia" class="mb-12">
@@ -309,6 +348,7 @@ onMounted(() =&gt; {
   auth.init({
     serverUrl:          import.meta.env.VITE_CAS_BASE_URL,
     clientId:           import.meta.env.VITE_CAS_CLIENT_ID,
+    callbackUrl:        import.meta.env.VITE_CAS_CALLBACK_URL,
     backendValidateUrl: import.meta.env.VITE_CAS_VALIDATE_URL,
   });
 });
@@ -342,14 +382,15 @@ import { useRouter } from 'vue-router';
 import { useCasAuth } from '@cas-system/vue-cas-client';
 
 const router = useRouter();
-const { handleCallback, error } = useCasAuth();
+const { handleCallback, consumeReturnUrl, login, error } = useCasAuth();
 
 onMounted(async () =&gt; {
   try {
-    // Reads ?token= from the URL, POSTs it to backendValidateUrl,
-    // persists the user, and strips the token from the address bar.
+    // Takes ?token= out of the URL, POSTs it to backendValidateUrl,
+    // and persists the user. The token itself is not stored.
     await handleCallback();
-    router.replace('/dashboard');
+    // The page that asked for the sign-in, like '/orders?page=2', or null.
+    router.replace(consumeReturnUrl() ?? '/dashboard');
   } catch (e) {
     console.error('Auth failed:', e);
   }
@@ -357,8 +398,10 @@ onMounted(async () =&gt; {
 &lt;/script&gt;
 
 &lt;template&gt;
-  &lt;p v-if="error"&gt;&#123;&#123; error &#125;&#125;&lt;/p&gt;
-  &lt;p v-else&gt;Authenticating…&lt;/p&gt;
+  &lt;p v-if="error"&gt;
+    The sign-in did not work. &lt;button @click="login()"&gt;Try again&lt;/button&gt;
+  &lt;/p&gt;
+  &lt;p v-else&gt;Signing you in…&lt;/p&gt;
 &lt;/template&gt;</code></pre>
     </div>
 
@@ -370,31 +413,41 @@ onMounted(async () =&gt; {
         the CAS server. Note the protocol endpoint is
         <code class="os-code-inline">POST {{ '{CAS_BASE}' }}/api/validate-token</code>.
     </p>
+    <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
+        Accept only a reply with status 200, with <code class="os-code-inline">valid</code> exactly
+        <code class="os-code-inline">true</code>, and with a <code class="os-code-inline">user</code> that has an
+        <code class="os-code-inline">id</code> and a <code class="os-code-inline">username</code>. Do not follow
+        redirects, because they would take your client secret to another address. Set a time limit for the request.
+    </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>backend — Node.js / Express</span></div>
         <pre><code>// POST /api/auth/validate   body: { token }
 app.post('/api/auth/validate', async (req, res) =&gt; {
-  const { token } = req.body;
+  try {
+    const casRes = await fetch(`${process.env.CAS_BASE}/api/validate-token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      redirect: 'error', // the client secret goes to this address only
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        token:         req.body.token,
+        client_id:     process.env.CAS_CLIENT_ID,
+        client_secret: process.env.CAS_CLIENT_SECRET, // never sent to the browser
+      }),
+    });
 
-  const casRes = await fetch(`${process.env.CAS_BASE}/api/validate-token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      token,
-      client_id:     process.env.CAS_CLIENT_ID,
-      client_secret: process.env.CAS_CLIENT_SECRET, // never sent to the browser
-    }),
-  });
+    // CAS replies: { valid: true, user: { id, username, email }, expires_at }
+    const { valid, user } = await casRes.json();
+    if (casRes.status !== 200 || valid !== true || !user?.id || !user.username) {
+      return res.status(401).json({ error: 'Invalid token' });
+    }
 
-  if (!casRes.ok) {
-    return res.status(401).json({ error: 'Invalid token' });
+    // Token is single-use — create your own app session here, then:
+    return res.json({ user });
+  } catch (error) {
+    console.error('One System could not be asked:', error.cause?.message ?? error.name);
+    return res.status(502).json({ error: 'The sign-in is not available' });
   }
-
-  // CAS replies: { valid: true, user: { id, username, email }, expires_at }
-  const { user } = await casRes.json();
-
-  // Token is single-use — create your own app session here, then:
-  return res.json({ user });
 });</code></pre>
     </div>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
@@ -403,22 +456,46 @@ app.post('/api/auth/validate', async (req, res) =&gt; {
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>backend — Laravel (routes/api.php)</span></div>
         <pre><code>Route::post('/auth/validate', function (Request $request) {
-    $response = Http::post(config('cas.base') . '/api/validate-token', [
-        'token'         =&gt; $request-&gt;input('token'),
-        'client_id'     =&gt; config('cas.client_id'),
-        'client_secret' =&gt; config('cas.client_secret'),
-    ]);
+    $response = Http::withoutRedirecting()
+        -&gt;timeout(10)
+        -&gt;post(config('cas.base') . '/api/validate-token', [
+            'token'         =&gt; $request-&gt;input('token'),
+            'client_id'     =&gt; config('cas.client_id'),
+            'client_secret' =&gt; config('cas.client_secret'),
+        ]);
 
-    if ($response-&gt;failed()) {
+    // { valid, user: { id, username, email }, expires_at }
+    $user = $response-&gt;json('user');
+
+    if ($response-&gt;status() !== 200 || $response-&gt;json('valid') !== true
+        || empty($user['id']) || empty($user['username'])) {
         return response()-&gt;json(['error' =&gt; 'Invalid token'], 401);
     }
 
-    // { valid, user: { id, username, email }, expires_at }
-    return response()-&gt;json(['user' =&gt; $response-&gt;json('user')]);
+    return response()-&gt;json(['user' =&gt; $user]);
 });</code></pre>
+    </div>
+    <div class="os-alert mb-6">
+        <div class="flex items-start gap-2">
+            <i class="fas fa-link mt-0.5"></i>
+            <div class="text-sm">
+                <strong>Linked accounts.</strong> People can connect their One System account with an account they already
+                have in your application. One System then sends the name of that account in both
+                <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, together with
+                <code class="os-code-inline">is_linked: true</code>. So <code class="os-code-inline">email</code> is not
+                always an address. Look for an existing account of your own by name only if
+                <code class="os-code-inline">is_linked</code> is <code class="os-code-inline">true</code>. Otherwise
+                recognise people by <code class="os-code-inline">id</code>, which never changes.
+            </div>
+        </div>
     </div>
 
     <h3 class="text-base font-semibold text-[var(--color-ink-2)] mb-3">Step 3 — Protect a view declaratively</h3>
+    <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
+        With <code class="os-code-inline">redirect</code>, a visitor is sent to One System. A signed-in user without the
+        role sees <code class="os-code-inline">fallback</code>. The role must come from your backend, see
+        <a href="#composables" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">section 5</a>.
+    </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>views/Dashboard.vue</span></div>
         <pre><code>&lt;script setup lang="ts"&gt;
@@ -458,7 +535,7 @@ import { CasProtectedView } from '@cas-system/vue-cas-client';
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <a href="{{ route('docs.api.overview') }}" class="group flex items-center gap-3 p-4 rounded-lg border border-[var(--color-line)] hover:border-[var(--color-line-strong)] hover:bg-[var(--color-surface-2)] transition-all"><i class="fas fa-code text-[var(--color-muted)] text-sm"></i><span class="text-sm font-medium text-[var(--color-ink-2)] group-hover:text-[var(--color-ink)]">API reference</span></a>
         <a href="{{ route('docs.security') }}" class="group flex items-center gap-3 p-4 rounded-lg border border-[var(--color-line)] hover:border-[var(--color-line-strong)] hover:bg-[var(--color-surface-2)] transition-all"><i class="fas fa-shield-halved text-[var(--color-muted)] text-sm"></i><span class="text-sm font-medium text-[var(--color-ink-2)] group-hover:text-[var(--color-ink)]">Security guide</span></a>
-        <a href="{{ route('docs.webhooks') }}" class="group flex items-center gap-3 p-4 rounded-lg border border-[var(--color-line)] hover:border-[var(--color-line-strong)] hover:bg-[var(--color-surface-2)] transition-all"><i class="fas fa-bolt text-[var(--color-muted)] text-sm"></i><span class="text-sm font-medium text-[var(--color-ink-2)] group-hover:text-[var(--color-ink)]">Webhooks</span></a>
+        <a href="{{ route('docs.troubleshooting') }}" class="group flex items-center gap-3 p-4 rounded-lg border border-[var(--color-line)] hover:border-[var(--color-line-strong)] hover:bg-[var(--color-surface-2)] transition-all"><i class="fas fa-screwdriver-wrench text-[var(--color-muted)] text-sm"></i><span class="text-sm font-medium text-[var(--color-ink-2)] group-hover:text-[var(--color-ink)]">Troubleshooting</span></a>
     </div>
 </section>
 @endsection

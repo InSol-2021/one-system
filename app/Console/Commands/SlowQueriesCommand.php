@@ -42,7 +42,7 @@ class SlowQueriesCommand extends Command
             $queryStats = DB::select("
                 SELECT 
                     schemaname,
-                    tablename,
+                    relname AS tablename,
                     seq_scan,
                     seq_tup_read,
                     idx_scan,
@@ -75,7 +75,7 @@ class SlowQueriesCommand extends Command
             $testQueries = [
                 'User lookup by email' => [
                     'sql' => "SELECT * FROM cas_user.users WHERE email = ?",
-                    'params' => ['admin@innovativesolution.com.np']
+                    'params' => ['admin@example.com']
                 ],
                 'Client system lookup' => [
                     'sql' => "SELECT * FROM cas_admin.client_systems WHERE is_active = ?",

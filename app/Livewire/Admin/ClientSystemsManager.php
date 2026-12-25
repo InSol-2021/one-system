@@ -4,8 +4,8 @@ namespace App\Livewire\Admin;
 
 use Livewire\Component;
 use Livewire\Attributes\Locked;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use App\Livewire\Concerns\AuthorizesAdmin;
 use App\Models\ClientSystem;
 use App\Rules\CallbackUrlPolicy;
@@ -36,7 +36,6 @@ class ClientSystemsManager extends Component
     public $newCredentials = [
         'client_id' => '',
         'client_secret' => '',
-        'webhook_secret' => ''
     ];
     public $createdSystemName = '';
 
@@ -100,7 +99,7 @@ class ClientSystemsManager extends Component
                 ->orderBy('created_at', 'desc')
                 ->get();
 
-            // Last time each client actually used SSO (token issued for it).
+            // Last sign-in on record: old ones may have been deleted (config/retention.php).
             $lastAccess = DB::table('cas_user.sso_tokens')
                 ->whereIn('client_system_id', $systems->pluck('id'))
                 ->groupBy('client_system_id')
@@ -148,17 +147,16 @@ class ClientSystemsManager extends Component
         $this->validate([
             'name' => ['required', 'string', 'max:255', $this->uniqueNameRule()],
             'description' => 'required|string|max:500',
-            'callback_url' => ['required', 'url', 'max:2048', new CallbackUrlPolicy()],
+            'callback_url' => ['required', 'url', new CallbackUrlPolicy()],
         ], [
             'name.unique' => 'A client system with this name already exists.',
         ]);
 
         try {
-            $clientSecret = bin2hex(random_bytes(32));
-            $webhookSecret = bin2hex(random_bytes(32));
+            $clientSecret = ClientSystem::newSecret();
             $clientId = 'client_' . bin2hex(random_bytes(8));
 
-            // Store via the model so the mutators hash the secrets at rest.
+            // Store via the model so the mutator hashes the secret at rest.
             // The plaintext is surfaced once to the admin via $newCredentials.
             $clientSystem = ClientSystem::create([
                 'name' => $this->name,
@@ -166,7 +164,6 @@ class ClientSystemsManager extends Component
                 'callback_url' => $this->callback_url,
                 'client_id' => $clientId,
                 'client_secret' => $clientSecret,
-                'webhook_secret' => $webhookSecret,
                 'allowed_scopes' => ['read', 'write'],
                 'is_active' => true,
                 'credentials_viewed' => false,
@@ -174,32 +171,13 @@ class ClientSystemsManager extends Component
                 'server_config' => [],
             ]);
 
-            $clientSystemId = $clientSystem->id;
-
-            DB::table('cas_audit.audit_logs')->insert([
-                'user_id' => session('user_id'),
-                'client_system_id' => $clientSystemId,
-                'event_type' => 'client_system_created',
-                'action' => 'create_client_system',
-                'description' => "Created client system: {$this->name}",
-                'details' => json_encode([
-                    'client_name' => $this->name,
-                    'client_system_name' => $this->name,
-                    'callback_url' => $this->callback_url,
-                    'client_id' => $clientId,
-                    'credentials_generated' => true
-                ]),
-                'success' => true,
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
+            $clientSystem->audit('client_system_created', 'create_client_system', "Created client system: {$this->name}", [
+                'callback_url' => $this->callback_url,
             ]);
 
             $this->newCredentials = [
                 'client_id' => $clientId,
                 'client_secret' => $clientSecret,
-                'webhook_secret' => $webhookSecret
             ];
 
             $this->createdSystemName = $this->name;
@@ -222,46 +200,21 @@ class ClientSystemsManager extends Component
     {
         $this->authorizeAdmin();
 
-        $clientSystem = collect($this->clientSystems)->firstWhere('client_id', $this->newCredentials['client_id']);
+        $clientSystem = ClientSystem::firstWhere('client_id', $this->newCredentials['client_id']);
 
         if ($clientSystem) {
-            try {
-                DB::table('cas_admin.client_systems')
-                    ->where('id', $clientSystem['id'])
-                    ->update([
-                        'credentials_shown' => true,
-                        'credentials_viewed' => true,
-                        'credentials_viewed_at' => now(),
-                        'credentials_viewed_by' => (int)session('user_id'),
-                        'updated_at' => now()
-                    ]);
+            $clientSystem->update([
+                'credentials_shown' => true,
+                'credentials_viewed' => true,
+                'credentials_viewed_at' => now(),
+                'credentials_viewed_by' => Auth::id(),
+            ]);
 
-                DB::table('cas_audit.audit_logs')->insert([
-                    'user_id' => session('user_id'),
-                    'client_system_id' => $clientSystem['id'],
-                    'event_type' => 'security_event',
-                    'action' => 'credentials_viewed',
-                    'description' => 'Client system credentials marked as viewed',
-                    'details' => json_encode([
-                        'client_name' => $clientSystem['name'],
-                        'client_id' => $clientSystem['client_id'],
-                        'viewed_at' => now(),
-                        'security_note' => 'Credentials will no longer be accessible'
-                    ]),
-                    'success' => true,
-                    'ip_address' => request()->ip(),
-                    'user_agent' => request()->userAgent(),
-                    'created_at' => now(),
-                    'updated_at' => now(),
-                ]);
-
-            } catch (\Exception $e) {
-                Log::error('Failed to mark credentials as viewed', ['error' => $e->getMessage()]);
-            }
+            $clientSystem->audit('security_event', 'credentials_viewed', 'Client system credentials marked as viewed');
         }
 
         $this->showCredentials = false;
-        $this->newCredentials = ['client_id' => '', 'client_secret' => '', 'webhook_secret' => ''];
+        $this->newCredentials = ['client_id' => '', 'client_secret' => ''];
         $this->createdSystemName = '';
         $this->loadClientSystems();
 
@@ -295,15 +248,15 @@ class ClientSystemsManager extends Component
         $this->validate([
             'editName' => ['required', 'string', 'max:255', $this->uniqueNameRule($this->editingSystemId)],
             'editDescription' => 'nullable|string|max:500',
-            'editCallbackUrl' => ['required', 'url', 'max:2048', new CallbackUrlPolicy()],
+            'editCallbackUrl' => ['required', 'url', new CallbackUrlPolicy()],
             'editStatus' => 'required|in:active,inactive',
         ], [
             'editName.unique' => 'A client system with this name already exists.',
         ]);
 
-        $existing = DB::table('cas_admin.client_systems')->where('id', $this->editingSystemId)->first();
+        $clientSystem = ClientSystem::find($this->editingSystemId);
 
-        if (! $existing) {
+        if (! $clientSystem) {
             $this->cancelEdit();
             $this->loadClientSystems();
             $this->showMessage('Client system no longer exists.', 'error');
@@ -312,34 +265,17 @@ class ClientSystemsManager extends Component
         }
 
         try {
-            $updateData = [
+            $previousName = $clientSystem->name;
+            $changes = [
                 'name' => $this->editName,
                 'description' => $this->editDescription,
                 'callback_url' => $this->editCallbackUrl,
                 'is_active' => $this->editStatus === 'active',
-                'updated_at' => now()
             ];
+            $clientSystem->update($changes);
 
-            DB::table('cas_admin.client_systems')
-                ->where('id', $this->editingSystemId)
-                ->update($updateData);
-
-            DB::table('cas_audit.audit_logs')->insert([
-                'user_id' => session('user_id'),
-                'client_system_id' => $this->editingSystemId,
-                'event_type' => 'client_system_updated',
-                'action' => 'update_client_system',
-                'description' => "Updated client system: {$this->editName}",
-                'details' => json_encode($updateData + [
-                    'client_name' => $this->editName,
-                    'client_id' => $existing->client_id,
-                    'previous_name' => $existing->name,
-                ]),
-                'success' => true,
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
+            $clientSystem->audit('client_system_updated', 'update_client_system', "Updated client system: {$this->editName}", $changes + [
+                'previous_name' => $previousName,
             ]);
 
             $this->cancelEdit();
@@ -366,7 +302,7 @@ class ClientSystemsManager extends Component
         $this->processing = true;
 
         try {
-            $system = (array) (DB::table('cas_admin.client_systems')->where('id', $systemId)->first() ?? []);
+            $system = ClientSystem::find($systemId);
 
             if (! $system) {
                 $this->loadClientSystems();
@@ -375,34 +311,14 @@ class ClientSystemsManager extends Component
                 return;
             }
 
-            $newIsActive = ! $system['is_active'];
+            $newIsActive = ! $system->is_active;
             $statusText = $newIsActive ? 'activated' : 'deactivated';
 
-            DB::table('cas_admin.client_systems')
-                ->where('id', $systemId)
-                ->update([
-                    'is_active' => $newIsActive,
-                    'updated_at' => now()
-                ]);
+            $system->update(['is_active' => $newIsActive]);
 
-            DB::table('cas_audit.audit_logs')->insert([
-                'user_id' => session('user_id'),
-                'client_system_id' => $systemId,
-                'event_type' => 'client_system_status_changed',
-                'action' => 'toggle_status',
-                'description' => "Client system {$statusText}: {$system['name']}",
-                'details' => json_encode([
-                    'client_name' => $system['name'],
-                    'client_id' => $system['client_id'],
-                    'previous_status' => (bool) $system['is_active'],
-                    'new_status' => $newIsActive,
-                    'changed_at' => now()
-                ]),
-                'success' => true,
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
+            $system->audit('client_system_status_changed', 'toggle_status', "Client system {$statusText}: {$system->name}", [
+                'previous_status' => ! $newIsActive,
+                'new_status' => $newIsActive,
             ]);
 
             $this->loadClientSystems();
@@ -450,47 +366,16 @@ class ClientSystemsManager extends Component
                 return;
             }
 
-            $newClientSecret = bin2hex(random_bytes(32));
-            $newWebhookSecret = bin2hex(random_bytes(32));
+            $newClientSecret = $clientSystem->renewSecret();
 
-            // Assign via the model so the mutators hash the secrets at rest;
-            // the plaintext is surfaced once to the admin via $newCredentials.
-            $clientSystem->client_secret = $newClientSecret;
-            $clientSystem->webhook_secret = $newWebhookSecret;
-            $clientSystem->credentials_shown = false;
-            $clientSystem->credentials_regenerated_at = now();
-            $clientSystem->credentials_regenerated_by = (int) session('user_id');
-            $clientSystem->save();
-
-            DB::table('cas_user.sso_tokens')
-                ->where('client_system_id', $this->regenerateSystemId)
-                ->update(['is_active' => false]);
-
-            DB::table('cas_audit.audit_logs')->insert([
-                'user_id' => session('user_id'),
-                'client_system_id' => $this->regenerateSystemId,
-                'event_type' => 'critical_security_event',
-                'action' => 'credentials_regenerated',
-                'description' => "Client system credentials regenerated: {$clientSystem->name}",
-                'details' => json_encode([
-                    'client_name' => $clientSystem->name,
-                    'client_id' => $clientSystem->client_id,
-                    'reason' => $this->regenerateReason,
-                    'regenerated_at' => now(),
-                    'all_tokens_invalidated' => true,
-                    'old_client_id' => $clientSystem->client_id
-                ]),
-                'success' => true,
-                'ip_address' => request()->ip(),
-                'user_agent' => request()->userAgent(),
-                'created_at' => now(),
-                'updated_at' => now(),
+            $clientSystem->audit('critical_security_event', 'credentials_regenerated', "Client system credentials regenerated: {$clientSystem->name}", [
+                'reason' => $this->regenerateReason,
+                'all_tokens_invalidated' => true,
             ]);
 
             $this->newCredentials = [
                 'client_id' => $clientSystem->client_id,
                 'client_secret' => $newClientSecret,
-                'webhook_secret' => $newWebhookSecret
             ];
 
             $this->createdSystemName = $clientSystem->name;
@@ -556,7 +441,7 @@ class ClientSystemsManager extends Component
             return;
         }
 
-        if (trim((string) $this->deleteConfirmName) !== $this->deleteSystem['name']) {
+        if (trim((string) $this->deleteConfirmName) !== trim($this->deleteSystem['name'])) {
             $this->addError('deleteConfirmName', 'Type the client name exactly as shown to confirm.');
 
             return;
@@ -565,7 +450,7 @@ class ClientSystemsManager extends Component
         $this->processing = true;
 
         try {
-            $system = DB::table('cas_admin.client_systems')->where('id', $this->deleteSystemId)->first();
+            $system = ClientSystem::find($this->deleteSystemId);
 
             if (! $system) {
                 $this->cancelDelete();
@@ -578,28 +463,14 @@ class ClientSystemsManager extends Component
             DB::transaction(function () use ($system) {
                 // Audit first, with the name and immutable client_id, because
                 // the FK on audit_logs.client_system_id is ON DELETE SET NULL.
-                DB::table('cas_audit.audit_logs')->insert([
-                    'user_id' => session('user_id'),
-                    'client_system_id' => $system->id,
-                    'event_type' => 'client_system_deleted',
-                    'action' => 'delete_client_system',
-                    'description' => "Deleted client system: {$system->name} ({$system->client_id})",
-                    'details' => json_encode([
-                        'client_name' => $system->name,
-                        'client_id' => $system->client_id,
-                        'callback_url' => $system->callback_url,
-                        'was_active' => (bool) $system->is_active,
-                        'active_tokens_revoked' => $this->deleteSystem['active_tokens'] ?? 0,
-                        'linked_users_removed' => $this->deleteSystem['linked_users'] ?? 0,
-                    ]),
-                    'success' => true,
-                    'ip_address' => request()->ip(),
-                    'user_agent' => request()->userAgent(),
-                    'created_at' => now(),
-                    'updated_at' => now(),
+                $system->audit('client_system_deleted', 'delete_client_system', "Deleted client system: {$system->name} ({$system->client_id})", [
+                    'callback_url' => $system->callback_url,
+                    'was_active' => $system->is_active,
+                    'active_tokens_revoked' => $this->deleteSystem['active_tokens'] ?? 0,
+                    'linked_users_removed' => $this->deleteSystem['linked_users'] ?? 0,
                 ]);
 
-                DB::table('cas_admin.client_systems')->where('id', $system->id)->delete();
+                $system->delete();
             });
 
             $name = $system->name;
@@ -661,12 +532,7 @@ class ClientSystemsManager extends Component
     private function uniqueNameRule($ignoreId = null)
     {
         return function ($attribute, $value, $fail) use ($ignoreId) {
-            $exists = DB::table('cas_admin.client_systems')
-                ->whereRaw('LOWER(name) = ?', [mb_strtolower(trim((string) $value))])
-                ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
-                ->exists();
-
-            if ($exists) {
+            if (ClientSystem::nameIsTaken((string) $value, $ignoreId)) {
                 $fail('A client system with this name already exists.');
             }
         };

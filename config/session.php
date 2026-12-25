@@ -2,6 +2,8 @@
 
 use Illuminate\Support\Str;
 
+$secure = env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production');
+
 return [
 
     /*
@@ -36,6 +38,9 @@ return [
 
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 
+    // Minutes after the sign-in until a session ends, even if it is in use.
+    'max_age' => (int) env('SESSION_MAX_AGE') ?: 1440,
+
     /*
     |--------------------------------------------------------------------------
     | Session Encryption
@@ -47,7 +52,7 @@ return [
     |
     */
 
-    'encrypt' => env('SESSION_ENCRYPT', false),
+    'encrypt' => env('SESSION_ENCRYPT', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -127,9 +132,13 @@ return [
     |
     */
 
+    // With __Host- in the name, browsers take the cookie from this host over HTTPS
+    // only: another subdomain cannot plant a session of its choice. They refuse
+    // the name together with a domain or a path.
     'cookie' => env(
         'SESSION_COOKIE',
-        Str::slug(env('APP_NAME', 'laravel'), '_').'_session'
+        ($secure && ! env('SESSION_DOMAIN') && env('SESSION_PATH', '/') === '/' ? '__Host-' : '')
+            .Str::slug(env('APP_NAME', 'laravel'), '_').'_session'
     ),
 
     /*
@@ -169,7 +178,7 @@ return [
     |
     */
 
-    'secure' => env('SESSION_SECURE_COOKIE', env('APP_ENV') === 'production'),
+    'secure' => $secure,
 
     /*
     |--------------------------------------------------------------------------

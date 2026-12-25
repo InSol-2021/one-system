@@ -39,16 +39,21 @@
 
 <section id="install" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">1. Install the SDK</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-5">The <code class="os-code-inline">@cas-system/js-cas-client</code> package is a lightweight, zero-dependency browser SDK. It needs no build step. Install it from npm, or drop it in with a single <code class="os-code-inline">&lt;script&gt;</code> tag (UMD: exposes a global <code class="os-code-inline">CasClient</code>).</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-5">The <code class="os-code-inline">@cas-system/js-cas-client</code> package is a lightweight, zero-dependency browser SDK. It needs no build step. Install it from npm:</p>
 
     <div class="os-codeblock mb-5">
         <div class="os-codeblock-head"><span>npm</span><span>terminal</span></div>
         <pre><code>npm install @cas-system/js-cas-client</code></pre>
     </div>
 
+    <p class="text-sm text-[var(--color-ink-2)] mb-3">For pages without a bundler, copy the one file from the package to your own site and include it with a <code class="os-code-inline">&lt;script&gt;</code> tag. It defines a global <code class="os-code-inline">CasClient</code>. Copy it again after each update of the package.</p>
+    <div class="os-codeblock mb-5">
+        <div class="os-codeblock-head"><span>Copy the file</span><span>terminal</span></div>
+        <pre><code>cp node_modules/@cas-system/js-cas-client/src/cas-client.js public/js/cas-client.js</code></pre>
+    </div>
     <div class="os-codeblock">
-        <div class="os-codeblock-head"><span>Script tag (CDN)</span><span>index.html</span></div>
-        <pre><code>&lt;script src=&quot;https://your-cas-server.com/assets/js/cas-client.js&quot;&gt;&lt;/script&gt;</code></pre>
+        <div class="os-codeblock-head"><span>Script tag</span><span>index.html</span></div>
+        <pre><code>&lt;script src=&quot;/js/cas-client.js&quot;&gt;&lt;/script&gt;</code></pre>
     </div>
 </section>
 
@@ -71,7 +76,7 @@ const cas = new CasClient({
     <p class="text-sm text-[var(--color-ink-2)] mb-3">Using the global build instead? The constructor is identical:</p>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>Script tag usage</span><span>index.html</span></div>
-        <pre><code>&lt;script src=&quot;https://your-cas-server.com/assets/js/cas-client.js&quot;&gt;&lt;/script&gt;
+        <pre><code>&lt;script src=&quot;/js/cas-client.js&quot;&gt;&lt;/script&gt;
 &lt;script&gt;
   var cas = new CasClient({
     serverUrl: 'https://your-cas-server.com',
@@ -92,7 +97,7 @@ const cas = new CasClient({
 
 <section id="login" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">3. Trigger SSO login</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-5">Call <code class="os-code-inline">cas.login()</code> to redirect the browser to <code class="os-code-inline">GET {serverUrl}/sso/login?client_id={clientId}</code>. The CAS server authenticates the user and redirects back to your registered callback URL with the token appended as <code class="os-code-inline">?token={JWT}</code>. Pass a return URL to <code class="os-code-inline">login()</code> and the SDK stashes it (in <code class="os-code-inline">sessionStorage</code>) so you can send the user there after the callback completes.</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-5">Call <code class="os-code-inline">cas.login()</code> to redirect the browser to <code class="os-code-inline">GET {serverUrl}/sso/login?client_id={clientId}</code>. The CAS server authenticates the user and redirects back to your registered callback URL with the token appended as <code class="os-code-inline">?token={JWT}</code>. Pass a return URL on your own site to <code class="os-code-inline">login()</code> and the SDK stashes it (in <code class="os-code-inline">sessionStorage</code>) so you can send the user there after the callback completes.</p>
 
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>Login button</span><span>index.html</span></div>
@@ -107,7 +112,7 @@ const cas = new CasClient({
 
 <section id="callback" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">4. Handle the callback</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-5">On your registered callback page, call <code class="os-code-inline">cas.handleCallback()</code>. It extracts the <code class="os-code-inline">token</code> query parameter, sends it to your <code class="os-code-inline">backendValidateUrl</code> for server-side validation, stores the returned user in <code class="os-code-inline">sessionStorage</code>, and resolves with the user object (or <code class="os-code-inline">null</code> on failure).</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-5">On your registered callback page, call <code class="os-code-inline">cas.handleCallback()</code>. It takes the <code class="os-code-inline">token</code> query parameter out of the address bar, sends it to your <code class="os-code-inline">backendValidateUrl</code> for server-side validation, stores the returned user in <code class="os-code-inline">sessionStorage</code>, and resolves with the user object (or <code class="os-code-inline">null</code> on failure). When the address has no token, for example after a reload, it resolves with the user who is already signed in.</p>
 
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>Callback page</span><span>cas/callback.html</span></div>
@@ -115,11 +120,12 @@ const cas = new CasClient({
   cas.handleCallback().then(function (user) {
     if (user) {
       console.log('Welcome,', user.username);
-      // consumeReturnUrl() reads + clears the URL stashed by login()
-      window.location.href = cas.consumeReturnUrl() || '/dashboard';
+      // consumeReturnUrl() reads + clears the URL stashed by login().
+      // replace(): the Back button then skips this page.
+      window.location.replace(cas.consumeReturnUrl() || '/dashboard');
     } else {
       alert('Login failed');
-      window.location.href = '/login';
+      window.location.replace('/login');
     }
   });
 &lt;/script&gt;</code></pre>
@@ -167,7 +173,20 @@ Content-Type: application/json
 { "error": "Invalid or expired token" }</code></pre>
     </div>
 
-    <p class="text-sm text-[var(--color-ink-2)]">On success, return a JSON body with a <code class="os-code-inline">user</code> object to the browser. The SDK reads <code class="os-code-inline">data.user</code>, caches it, and resolves the promise with it.</p>
+    <ul class="text-sm text-[var(--color-ink-2)] list-disc pl-5 space-y-1.5 mb-5">
+        <li>Accept only a reply with status 200, with <code class="os-code-inline">valid</code> exactly <code class="os-code-inline">true</code>, and with a <code class="os-code-inline">user</code> that has an <code class="os-code-inline">id</code> and a <code class="os-code-inline">username</code>.</li>
+        <li>Do not follow redirects. They would take your client secret to another address.</li>
+        <li>Set a time limit for the request, for example 10 seconds.</li>
+    </ul>
+
+    <p class="text-sm text-[var(--color-ink-2)]">On success, return a JSON body with a <code class="os-code-inline">user</code> object to the browser. The SDK reads <code class="os-code-inline">data.user</code>, caches it, and resolves the promise with it. It accepts the user only with an <code class="os-code-inline">id</code> and a <code class="os-code-inline">username</code>.</p>
+
+    <div class="os-alert mt-5">
+        <i class="fas fa-link text-[var(--color-accent)] mt-0.5"></i>
+        <div>
+            <strong class="text-[var(--color-ink)]">Linked accounts.</strong> People can connect their One System account with an account they already have in your application. One System then sends the name of that account in both <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, together with <code class="os-code-inline">is_linked: true</code>. So <code class="os-code-inline">email</code> is not always an address. Look for an existing account of your own by name only if <code class="os-code-inline">is_linked</code> is <code class="os-code-inline">true</code>. Otherwise recognise people by <code class="os-code-inline">id</code>, which never changes.
+        </div>
+    </div>
 
     <div class="os-alert mt-5">
         <i class="fas fa-shield-halved text-[var(--color-accent)] mt-0.5"></i>
@@ -179,30 +198,42 @@ Content-Type: application/json
 
 <section id="session" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">6. Session, roles &amp; logout</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-5">After a successful callback, the user is cached in <code class="os-code-inline">sessionStorage</code> and survives page navigation. Read it with <code class="os-code-inline">getUser()</code>, gate UI on roles, and clear it with <code class="os-code-inline">logout()</code>.</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-5">After a successful callback, the user is cached in <code class="os-code-inline">sessionStorage</code> and survives page navigation. With the option <code class="os-code-inline">persistUser: false</code> it is kept in memory only, until the page is left. Read it with <code class="os-code-inline">getUser()</code>, gate UI on roles, and clear it with <code class="os-code-inline">logout()</code>.</p>
 
     <div class="os-codeblock mb-5">
         <div class="os-codeblock-head"><span>Protected page</span><span>dashboard.html</span></div>
         <pre><code>&lt;script&gt;
   if (!cas.isAuthenticated()) {
     cas.login(window.location.href);
-  }
+  } else {
+    document.getElementById('username').textContent = cas.getUser().username;
 
-  var user = cas.getUser();
-  document.getElementById('username').textContent = user.username;
-
-  // Role-based UI
-  if (cas.userHasRole('admin')) {
-    document.getElementById('admin-panel').style.display = 'block';
+    // Role-based UI, see "Roles" below
+    if (cas.userHasRole('admin')) {
+      document.getElementById('admin-panel').style.display = 'block';
+    }
   }
 &lt;/script&gt;</code></pre>
     </div>
 
+    <div class="os-alert mb-5">
+        <i class="fas fa-user-tag text-[var(--color-accent)] mt-0.5"></i>
+        <div>
+            <strong class="text-[var(--color-ink)]">Roles.</strong> One System does not send roles. Role checks refuse everybody unless your application adds a role to the user itself. Your backend can do that in its answer to the browser, for example <code class="os-code-inline">{ "user": { "id": 7, "username": "jane", "roles": ["admin"] } }</code>.
+        </div>
+    </div>
+
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>Logout</span><span>index.html</span></div>
-        <pre><code>&lt;!-- Clears the cached user, POSTs {serverUrl}/api/logout, then redirects --&gt;
-&lt;button onclick=&quot;cas.logout('/')&quot;&gt;Sign out&lt;/button&gt;</code></pre>
+        <pre><code>&lt;!-- Forgets the user, tells One System, then opens this address of your site --&gt;
+&lt;button onclick=&quot;cas.logout('/')&quot;&gt;Sign out&lt;/button&gt;
+
+&lt;!-- On the page that opens after the sign-out --&gt;
+&lt;a href=&quot;https://your-cas-server.com/auth/logout&quot;&gt;Also sign out of One System&lt;/a&gt;</code></pre>
     </div>
+
+    <p class="text-sm text-[var(--color-ink-2)] mt-5 mb-3">Signing out of your application does not end the session at One System. To end that too, send the browser to <code class="os-code-inline">{CAS URL}/auth/logout</code>, where the person confirms it.</p>
+    <p class="text-sm text-[var(--color-ink-2)]"><code class="os-code-inline">logout()</code> also calls <code class="os-code-inline">POST {CAS URL}/api/logout</code>. From another site that changes nothing, although the answer is a success, because the browser does not send the cookie of One System along. Between addresses of the same site, like <code class="os-code-inline">app.example.com</code> and <code class="os-code-inline">sso.example.com</code>, it ends the session at One System, if the origin of your application is in <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> of One System.</p>
 </section>
 
 <section id="spa" class="mb-12">
@@ -234,13 +265,14 @@ Content-Type: application/json
             covers <code class="os-code-inline">CasProvider</code>, <code class="os-code-inline">useCasAuth</code>, and protected components.
         </div>
     </div>
+    @include('public.documentation.partials.browser-guard-note')
 </section>
 
 <section id="api" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">8. API reference</h2>
     <p class="text-sm text-[var(--color-ink-2)] mb-5">Every method on a <code class="os-code-inline">CasClient</code> instance.</p>
 
-    <div class="os-card overflow-hidden">
+    <div class="os-card overflow-x-auto">
         <table class="w-full text-sm">
             <thead>
                 <tr class="bg-[var(--color-surface-2)] text-left">
@@ -251,7 +283,7 @@ Content-Type: application/json
             <tbody class="text-[var(--color-ink-2)]">
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">login(returnUrl?)</code></td>
-                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Redirect to CAS login; stashes <code class="os-code-inline">returnUrl</code> for after the callback.</td>
+                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Redirect to CAS login; stashes <code class="os-code-inline">returnUrl</code>, if it is on your own site, for after the callback.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">getLoginUrl()</code></td>
@@ -263,11 +295,11 @@ Content-Type: application/json
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">handleCallback()</code></td>
-                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Extract the token from the URL and validate it via your backend. Returns <code class="os-code-inline">Promise&lt;user|null&gt;</code>.</td>
+                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Extract the token from the URL and validate it via your backend. Without a token, the result is the user who is already signed in. Returns <code class="os-code-inline">Promise&lt;user|null&gt;</code>.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">extractTokenFromUrl()</code></td>
-                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Read the <code class="os-code-inline">token</code> query parameter from the current URL.</td>
+                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Read the <code class="os-code-inline">token</code> query parameter and remove it from the current URL.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">validateTokenViaBackend(token)</code></td>
@@ -283,11 +315,11 @@ Content-Type: application/json
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">logout(redirectUrl?)</code></td>
-                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Clear the session, POST to <code class="os-code-inline">{serverUrl}/api/logout</code>, then redirect.</td>
+                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Forget the user, tell One System, then open <code class="os-code-inline">redirectUrl</code>, an address of your own site. The default is its start page. It also opens when One System does not answer within 10 seconds.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">userHasRole(role)</code></td>
-                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Check a single role on the cached user.</td>
+                    <td class="px-4 py-2.5 border-b border-[var(--color-line)]">Check a single role on the cached user. One System sends no roles: your backend has to add them.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5 border-b border-[var(--color-line)] align-top"><code class="os-code-inline">userHasAnyRole(roles)</code></td>
@@ -313,9 +345,9 @@ Content-Type: application/json
             <i class="fas fa-shield-halved text-[var(--color-muted)]"></i>
             <span class="text-sm font-medium text-[var(--color-ink-2)]">Security guide</span>
         </a>
-        <a href="{{ route('docs.webhooks') }}" class="os-card os-card-hover flex items-center gap-3 p-4">
-            <i class="fas fa-bolt text-[var(--color-muted)]"></i>
-            <span class="text-sm font-medium text-[var(--color-ink-2)]">Webhooks</span>
+        <a href="{{ route('docs.troubleshooting') }}" class="os-card os-card-hover flex items-center gap-3 p-4">
+            <i class="fas fa-screwdriver-wrench text-[var(--color-muted)]"></i>
+            <span class="text-sm font-medium text-[var(--color-ink-2)]">Troubleshooting</span>
         </a>
     </div>
 </section>

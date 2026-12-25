@@ -43,7 +43,7 @@
 
             <div>
                 <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">2. CORS and CSRF</h3>
-                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Browser-facing form submissions use Laravel's built-in CSRF protection. For cross-origin client apps, restrict which origins may call the API by setting <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> to your registered client domains.</p>
+                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Forms carry a CSRF token, and the JSON API refuses changes requested by pages of other sites. Pages of client applications need no entry for the normal sign-in. Add an origin to <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> only if its pages call One System from the browser. To sign somebody out of One System, no entry is needed: send the browser to <code class="os-code-inline">/auth/logout</code>.</p>
             </div>
 
             <div>
@@ -51,13 +51,13 @@
                 <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Enable 2FA for all admin accounts at minimum. One System supports TOTP-based 2FA via Google Authenticator, Authy, and similar apps.</p>
                 <div class="os-alert os-alert-danger">
                     <i class="fas fa-circle-exclamation mt-0.5"></i>
-                    <div><strong>Critical:</strong> admin accounts without 2FA are a high-risk vulnerability. Always enforce 2FA for administrators.</div>
+                    <div><strong>Critical:</strong> One System does not force administrators to use 2FA. <code class="os-code-inline">php artisan cas:security-check</code> tells you who does not have it yet.</div>
                 </div>
             </div>
 
             <div>
-                <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">4. Authentication required on admin and user routes</h3>
-                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Admin and user management routes now require an authenticated session — they are no longer publicly reachable. Confirm you have applied the latest migrations so the route guards and supporting tables are in place.</p>
+                <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">4. Few administrators</h3>
+                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">There are two roles: administrators can manage everything, regular users only their own account. Give the admin role to as few people as possible, and one account to each of them, so that the audit log shows who did what.</p>
             </div>
 
             <div>
@@ -70,20 +70,20 @@
                 <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">SSO tokens are JWTs signed with HS256 using the server's <code class="os-code-inline">JWT_SECRET</code>. Best practices:</p>
                 <ul class="space-y-1.5 text-sm text-[var(--color-ink-2)]">
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Tokens are short-lived and single-use — validate once, then create your own session</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Set a strong <code class="os-code-inline">JWT_SECRET</code> via the environment, never in source control</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Always validate tokens server side against <code class="os-code-inline">/api/validate-token</code>; never trust browser-side claims</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Rotate the JWT secret periodically</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Set a strong <code class="os-code-inline">JWT_SECRET</code> via the environment, never in source control</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Always validate tokens server side against <code class="os-code-inline">/api/validate-token</code>; never trust browser-side claims</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Changing it is safe at any time: only tokens that were not redeemed yet stop working</li>
                 </ul>
             </div>
 
             <div>
-                <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">7. IP whitelisting for token issuance</h3>
-                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Service-to-service token issuance (<code class="os-code-inline">POST /api/sso/token</code>) is restricted to pre-registered IP addresses. Add the IPs of any backend that issues tokens on a user's behalf, and supply <code class="os-code-inline">client_id</code> and <code class="os-code-inline">client_secret</code> with each call.</p>
+                <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">7. IP whitelist for client servers</h3>
+                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Under <strong>Admin &rarr; IP whitelist</strong> you can limit the endpoints that issue and validate tokens to your client servers. Then a stolen client secret is useless from anywhere else. The list is empty at first, and an empty list allows every address. Add the servers of <strong>all</strong> client systems: from the first active rule on, all other addresses are refused.</p>
             </div>
 
             <div>
                 <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">8. Rate limiting</h3>
-                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Authentication and validation endpoints are rate-limited to blunt brute-force and denial-of-service attacks. Tune the limits in Laravel's throttle middleware to match your traffic.</p>
+                <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Failed sign-ins are limited per user name and per address, and wrong client secrets per client and address. Set the time of a lock under <strong>Admin &rarr; Security settings</strong>, and the number of failures per address in ten minutes with <code class="os-code-inline">SIGN_IN_FAILURES_PER_ADDRESS</code> (100 by default, because a whole office can share one address). These limits stop password guessing. They do not stop a flood of requests; that is the job of your hosting provider or a firewall in front of One System.</p>
             </div>
         </div>
     </div>
@@ -108,6 +108,7 @@ sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
 sudo ufw enable</code></pre>
                 </div>
+                <p class="text-sm text-[var(--color-ink-2)] mt-3 leading-relaxed">Docker opens the ports of its containers past UFW. <code class="os-code-inline">docker-production.yml</code> therefore binds One System to <code class="os-code-inline">127.0.0.1</code>. Do the same with your own containers, or close the ports at your hosting provider.</p>
             </div>
 
             <div>
@@ -136,8 +137,8 @@ sudo ufw enable</code></pre>
                 <ul class="space-y-1.5 text-sm text-[var(--color-ink-2)]">
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Use strong, unique passwords for database users</li>
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Keep PostgreSQL on an internal network; do not expose it publicly</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Enable SSL for database connections in production</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Run regular database backups</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Encrypt the connection if the database runs on another server: <code class="os-code-inline">DB_SSLMODE=verify-full</code> with <code class="os-code-inline">DB_SSL_ROOT_CERT</code>, or at least <code class="os-code-inline">require</code></span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Back up every day, encrypted and to another place: <code class="os-code-inline">scripts/backup-database.sh</code>. Try a restore now and then</span></li>
                 </ul>
             </div>
 
@@ -146,7 +147,7 @@ sudo ufw enable</code></pre>
                 <ul class="space-y-1.5 text-sm text-[var(--color-ink-2)]">
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Use TLS 1.2 or newer; disable TLS 1.0 and 1.1</li>
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Use Let's Encrypt or a trusted CA for certificates</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Enable HSTS headers</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Set <code class="os-code-inline">FORCE_HTTPS=true</code>: One System then redirects browsers to HTTPS, sends HSTS headers, and refuses client systems that still call <code class="os-code-inline">http://</code></span></li>
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Automate certificate renewal</li>
                 </ul>
             </div>
@@ -155,10 +156,10 @@ sudo ufw enable</code></pre>
                 <h3 class="text-base font-semibold text-[var(--color-ink)] mb-2">6. Regular updates</h3>
                 <p class="text-sm text-[var(--color-ink-2)] mb-3 leading-relaxed">Keep every component current:</p>
                 <ul class="space-y-1.5 text-sm text-[var(--color-ink-2)]">
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Operating system packages (<code class="os-code-inline">apt update &amp;&amp; apt upgrade</code>)</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Operating system packages (<code class="os-code-inline">apt update &amp;&amp; apt upgrade</code>)</span></li>
                     <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Docker images</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>PHP and Laravel dependencies (<code class="os-code-inline">composer update</code>)</li>
-                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i>Node.js packages where applicable</li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">PHP and Laravel dependencies (<code class="os-code-inline">composer audit</code> names known vulnerabilities)</span></li>
+                    <li class="flex items-start gap-2"><i class="fas fa-circle text-[3px] text-[var(--color-faint)] mt-2"></i><span class="min-w-0">Node.js packages (<code class="os-code-inline">npm audit</code>)</span></li>
                 </ul>
             </div>
         </div>
@@ -169,7 +170,7 @@ sudo ufw enable</code></pre>
         <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4 flex items-center gap-2.5">
             <i class="fas fa-eye text-[var(--color-accent)]"></i>Audit and monitoring
         </h2>
-        <p class="text-sm text-[var(--color-ink-2)] mb-4 leading-relaxed">One System includes a comprehensive audit log. Administrators should regularly review:</p>
+        <p class="text-sm text-[var(--color-ink-2)] mb-4 leading-relaxed">One System keeps an audit log. Administrators should regularly review:</p>
         <ul class="space-y-3 text-sm text-[var(--color-ink-2)]">
             <li class="flex items-start gap-3">
                 <i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i>
@@ -181,7 +182,7 @@ sudo ufw enable</code></pre>
             </li>
             <li class="flex items-start gap-3">
                 <i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i>
-                <div><strong class="text-[var(--color-ink)]">IP whitelist rejections</strong> — check for unauthorized service-to-service attempts</div>
+                <div><strong class="text-[var(--color-ink)]">IP whitelist rejections</strong> — requests from servers that are not on the list, if you use one</div>
             </li>
             <li class="flex items-start gap-3">
                 <i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i>
@@ -204,8 +205,8 @@ sudo ufw enable</code></pre>
         <ol class="space-y-2.5 text-sm text-[var(--color-ink-2)]">
             <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">1</span><div><strong class="text-[var(--color-ink)]">Rotate secrets immediately</strong> — regenerate <code class="os-code-inline">JWT_SECRET</code> and every client secret</div></li>
             <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">2</span><div><strong class="text-[var(--color-ink)]">Review audit logs</strong> to identify the scope and source</div></li>
-            <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">3</span><div><strong class="text-[var(--color-ink)]">Revoke active sessions</strong> by clearing the session store</div></li>
-            <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">4</span><div><strong class="text-[var(--color-ink)]">Tighten IP whitelisting</strong> for token issuance to known hosts only</div></li>
+            <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">3</span><div><strong class="text-[var(--color-ink)]">End sessions</strong>: a new password signs out all devices of that account. <code class="os-code-inline">php artisan cas:sign-out-everyone</code> signs out everybody, also people with &ldquo;Remember me&rdquo;. Client systems have sessions of their own; end them there</div></li>
+            <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">4</span><div><strong class="text-[var(--color-ink)]">Use the IP whitelist</strong> to limit token requests to your client servers</div></li>
             <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">5</span><div><strong class="text-[var(--color-ink)]">Force password resets</strong> for all affected accounts</div></li>
             <li class="flex items-start gap-3"><span class="os-badge os-badge-accent shrink-0">6</span><div><strong class="text-[var(--color-ink)]">Contact support</strong> at <a href="https://innovativesolution.com.np/" target="_blank" rel="noopener" class="font-medium text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">innovativesolution.com.np</a> for assistance</div></li>
         </ol>

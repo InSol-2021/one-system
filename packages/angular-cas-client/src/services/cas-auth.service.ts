@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { BehaviorSubject, Observable, finalize, tap } from 'rxjs';
+import { BehaviorSubject, Observable, finalize, map, tap } from 'rxjs';
 
 import { CasUser } from '../models/cas-config.model';
 import { CasClientService } from './cas-client.service';
@@ -43,12 +43,8 @@ export class CasAuthService {
   /**
    * Reactive boolean stream: `true` when a user session exists.
    */
-  readonly isAuthenticated$: Observable<boolean> = new Observable<boolean>(
-    (subscriber) => {
-      this.userSubject.subscribe((user) => {
-        subscriber.next(user !== null);
-      });
-    },
+  readonly isAuthenticated$: Observable<boolean> = this.userSubject.pipe(
+    map((user) => user !== null),
   );
 
   /**
@@ -58,7 +54,7 @@ export class CasAuthService {
   readonly isLoading$: Observable<boolean> = this.loadingSubject.asObservable();
 
   constructor(private readonly casClient: CasClientService) {
-    // Hydrate from sessionStorage on service init
+    // Restore the user on service init
     this.checkAuth();
   }
 
@@ -81,14 +77,18 @@ export class CasAuthService {
     this.casClient.logout(redirectUrl);
   }
 
-  /** End this client session and the shared One System SSO session. */
+  /**
+   * End this client session, and the One System SSO session if One System can
+   * see it, see {@link CasClientService.logoutEverywhere}.
+   */
   logoutEverywhere(redirectUrl?: string): Promise<void> {
     this.userSubject.next(null);
     return this.casClient.logoutEverywhere(redirectUrl);
   }
 
   /**
-   * Re-hydrate the user from `sessionStorage`.
+   * Restore the user from `sessionStorage`, or from memory with
+   * `persistUser: false`.
    *
    * Call this on application startup (or in an `APP_INITIALIZER`) to
    * restore a previous session without a network round-trip.
@@ -99,11 +99,15 @@ export class CasAuthService {
   }
 
   /**
-   * Process the CAS callback: extract the token from the URL, validate it,
+   * Process the CAS callback: take the token out of the URL, validate it,
    * and update the reactive `user$` stream.
    *
+   * Without a token in the URL, as after Back or a reload, it emits the user
+   * who is signed in. A refused token does not sign that user out.
+   *
    * @returns An `Observable` that emits the `CasUser` on success or `null`
-   *   on failure.
+   *   on failure. It fails with an error if `backendValidateUrl` is not
+   *   configured.
    *
    * @example
    * ```typescript
@@ -118,9 +122,7 @@ export class CasAuthService {
     this.loadingSubject.next(true);
 
     return this.casClient.handleCallback().pipe(
-      tap((user) => {
-        this.userSubject.next(user);
-      }),
+      tap(() => this.checkAuth()),
       finalize(() => {
         this.loadingSubject.next(false);
       }),

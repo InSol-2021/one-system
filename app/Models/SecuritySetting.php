@@ -2,12 +2,29 @@
 
 namespace App\Models;
 
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Support\Facades\Crypt;
 
 class SecuritySetting extends Model
 {
     use HasFactory;
+
+    /** Stored encrypted with APP_KEY. */
+    private const SENSITIVE = ['smtp_password'];
+
+    /** What current() returns for mail settings that nobody saved yet. */
+    private const MAIL_DEFAULTS = [
+        'smtp_host' => '',
+        'smtp_port' => 587,
+        'smtp_username' => '',
+        'smtp_password' => '',
+        'smtp_encryption' => 'tls',
+        'from_email' => '',
+        'from_name' => 'CAS System',
+    ];
 
     /**
      * The table associated with the model.
@@ -67,10 +84,14 @@ class SecuritySetting extends Model
     public static function current(): object
     {
         $settings = self::all();
-        $result = (object) self::getDefaults();
+        $result = (object) (self::getDefaults() + self::MAIL_DEFAULTS);
 
         foreach ($settings as $setting) {
-            $value = $setting->setting_value;
+            if ($setting->setting_value === null) {
+                continue;
+            }
+
+            $value = self::decode($setting->setting_key, $setting->setting_value);
 
             switch ($setting->setting_type) {
                 case 'boolean':
@@ -92,6 +113,12 @@ class SecuritySetting extends Model
         return $result;
     }
 
+    /** Sessions that began before this time have ended. Zero if there is no such time. */
+    public static function signInsValidFrom(): int
+    {
+        return (int) self::where('setting_key', 'sign_ins_valid_from')->value('setting_value');
+    }
+
     /**
      * Initialize default settings if they don't exist
      */
@@ -108,11 +135,11 @@ class SecuritySetting extends Model
 
                 self::create([
                     'setting_key' => $key,
-                    'setting_value' => is_bool($value) ? ($value ? '1' : '0') : (string) $value,
+                    'setting_value' => self::encode($key, $value),
                     'setting_type' => $type,
                     'description' => self::getDescriptionForKey($key),
                     'category' => $category,
-                    'is_sensitive' => in_array($key, ['smtp_password']),
+                    'is_sensitive' => in_array($key, self::SENSITIVE, true),
                     'requires_restart' => false,
                 ]);
             }
@@ -159,6 +186,7 @@ class SecuritySetting extends Model
             'require_special_chars' => 'Require special characters in passwords',
             'require_numbers' => 'Require numbers in passwords',
             'require_uppercase' => 'Require uppercase letters in passwords',
+            'sign_ins_valid_from' => 'Sessions that began before this time have ended',
         ];
 
         return $descriptions[$key] ?? ucfirst(str_replace('_', ' ', $key));
@@ -172,7 +200,7 @@ class SecuritySetting extends Model
         $setting = self::where('setting_key', $key)->first();
 
         if ($setting) {
-            $setting->setting_value = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
+            $setting->setting_value = self::encode($key, $value);
             return $setting->save();
         } else {
             $type = is_bool($value) ? 'boolean' : (is_int($value) ? 'integer' : 'string');
@@ -180,15 +208,50 @@ class SecuritySetting extends Model
 
             $setting = self::create([
                 'setting_key' => $key,
-                'setting_value' => is_bool($value) ? ($value ? '1' : '0') : (string) $value,
+                'setting_value' => self::encode($key, $value),
                 'setting_type' => $type,
                 'description' => self::getDescriptionForKey($key),
                 'category' => $category,
-                'is_sensitive' => in_array($key, ['smtp_password']),
+                'is_sensitive' => in_array($key, self::SENSITIVE, true),
                 'requires_restart' => false,
             ]);
 
             return $setting ? true : false;
+        }
+    }
+
+    /**
+     * Sensitive values that were saved before this model encrypted them.
+     *
+     * @return Collection<int, self>
+     */
+    public static function unencrypted(): Collection
+    {
+        return self::whereIn('setting_key', self::SENSITIVE)
+            ->where('setting_value', '!=', '')
+            // How every encrypted value starts: {"iv": in base64.
+            ->where('setting_value', 'not like', 'eyJpdiI6%')
+            ->get();
+    }
+
+    private static function encode(string $key, mixed $value): string
+    {
+        $value = is_bool($value) ? ($value ? '1' : '0') : (string) $value;
+
+        return in_array($key, self::SENSITIVE, true) && $value !== '' ? Crypt::encryptString($value) : $value;
+    }
+
+    private static function decode(string $key, string $value): string
+    {
+        if (! in_array($key, self::SENSITIVE, true) || $value === '') {
+            return $value;
+        }
+
+        try {
+            return Crypt::decryptString($value);
+        } catch (DecryptException) {
+            // Saved by a version that did not encrypt yet.
+            return $value;
         }
     }
 

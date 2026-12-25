@@ -48,7 +48,7 @@ class OptimizeDatabaseCommand extends Command
                 $totalSize += $size->bytes;
             }
             
-            $totalSizePretty = DB::select("SELECT pg_size_pretty({$totalSize}) as size")[0]->size;
+            $totalSizePretty = DB::select("SELECT pg_size_pretty({$totalSize}::bigint) as size")[0]->size;
             $this->line("Total size: {$totalSizePretty}");
             $this->line("");
             
@@ -88,9 +88,9 @@ class OptimizeDatabaseCommand extends Command
                     $newTotalSize += $size->bytes;
                 }
                 
-                $newTotalSizePretty = DB::select("SELECT pg_size_pretty({$newTotalSize}) as size")[0]->size;
+                $newTotalSizePretty = DB::select("SELECT pg_size_pretty({$newTotalSize}::bigint) as size")[0]->size;
                 $savedBytes = $totalSize - $newTotalSize;
-                $savedPretty = $savedBytes > 0 ? DB::select("SELECT pg_size_pretty({$savedBytes}) as size")[0]->size : '0 bytes';
+                $savedPretty = $savedBytes > 0 ? DB::select("SELECT pg_size_pretty({$savedBytes}::bigint) as size")[0]->size : '0 bytes';
                 
                 $this->line("New total size: {$newTotalSizePretty}");
                 $this->line("Space reclaimed: {$savedPretty}");
@@ -104,7 +104,7 @@ class OptimizeDatabaseCommand extends Command
             $bloatInfo = DB::select("
                 SELECT 
                     schemaname,
-                    tablename,
+                    relname AS tablename,
                     n_dead_tup,
                     n_live_tup,
                     CASE WHEN n_live_tup > 0 

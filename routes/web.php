@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\ConfirmEmailChangeController;
 use App\Http\Controllers\ForgotPasswordController;
 use App\Http\Controllers\Admin\ClientSystemController;
 use App\Http\Controllers\Public\DocumentationController;
@@ -21,37 +22,33 @@ Route::get('/welcome', function () {
 });
 
 Route::get('/auth/login', [AuthController::class, 'showLogin'])->name('login');
-Route::post('/auth/login', [AuthController::class, 'login'])->name('login.post')
-    ->middleware(['rate_limit_login', 'account_lockout']);
+Route::post('/auth/login', [AuthController::class, 'login'])->name('login.post');
 
 // 2FA Routes
 Route::get('/auth/2fa', [App\Http\Controllers\Auth2FAController::class, 'show2FA'])->name('auth.2fa');
 Route::post('/auth/2fa/verify', [App\Http\Controllers\Auth2FAController::class, 'verify2FA'])->name('auth.2fa.verify');
-Route::post('/api/login', [AuthController::class, 'login'])
-    ->middleware(['rate_limit_login', 'account_lockout']);
-Route::post('/api/register', [AuthController::class, 'register']);
+Route::post('/api/login', [AuthController::class, 'login']);
+Route::post('/api/register', [AuthController::class, 'register'])->middleware('throttle:register');
 Route::post('/api/logout', [AuthController::class, 'logout']);
-Route::get('/api/user', [AuthController::class, 'user']);
 
 // SSO Routes
 Route::post('/api/sso/token', [AuthController::class, 'generateSSOToken'])->middleware('ip.whitelist');
 Route::post('/api/validate-token', [AuthController::class, 'validateSsoToken'])->middleware('ip.whitelist');
 Route::get('/sso/login', [AuthController::class, 'ssoLogin'])->name('sso.login');
-Route::get('/auth/sso/callback', [AuthController::class, 'ssoCallback'])->name('sso.callback');
-Route::post('/api/sso/process', [AuthController::class, 'processSSOCallback']);
 
 // User Dashboard Routes
 Route::middleware(['cas.auth'])->group(function () {
     Route::get('/user/dashboard', [UserDashboardController::class, 'index'])->name('user.dashboard');
     Route::get('/user/profile', function() { return view('user.user-profile-livewire'); })->name('user.profile');
     Route::get('/user/profile-livewire', function() { return view('user.user-profile-livewire'); })->name('user.profile.livewire');
+    Route::get('/user/email/confirm/{token}', ConfirmEmailChangeController::class)->name('user.email.confirm');
+
+    Route::get('/api/user', [AuthController::class, 'user']);
+    Route::get('/api/user/dashboard', [UserDashboardController::class, 'dashboard']);
+    Route::post('/api/user/link-client-system', [UserDashboardController::class, 'linkClientSystem']);
+    Route::post('/api/user/login-client-system/{clientSystemId}', [UserDashboardController::class, 'loginToClientSystem'])->whereNumber('clientSystemId');
+    Route::delete('/api/user/unlink-client-system/{clientSystemId}', [UserDashboardController::class, 'unlinkClientSystem'])->whereNumber('clientSystemId');
 });
-Route::get('/api/user/dashboard', [UserDashboardController::class, 'dashboard']);
-
-
-Route::post('/api/user/link-client-system', [UserDashboardController::class, 'linkClientSystem']);
-Route::post('/api/user/login-client-system/{clientSystemId}', [UserDashboardController::class, 'loginToClientSystem']);
-Route::delete('/api/user/unlink-client-system/{clientSystemId}', [UserDashboardController::class, 'unlinkClientSystem']);
 
 // Admin routes (authenticated admins only)
 Route::middleware(['cas.auth', 'cas.admin'])->group(function () {
@@ -65,10 +62,10 @@ Route::middleware(['cas.auth', 'cas.admin'])->group(function () {
     // Legacy API routes
     Route::get('/api/client-systems', [ClientSystemController::class, 'index']);
     Route::post('/api/client-systems', [ClientSystemController::class, 'store']);
-    Route::put('/api/client-systems/{id}', [ClientSystemController::class, 'update']);
-    Route::delete('/api/client-systems/{id}', [ClientSystemController::class, 'destroy']);
-    Route::post('/api/client-systems/{id}/mark-credentials-viewed', [ClientSystemController::class, 'markCredentialsViewed']);
-    Route::post('/api/client-systems/{id}/regenerate-credentials', [ClientSystemController::class, 'regenerateCredentials']);
+    Route::put('/api/client-systems/{id}', [ClientSystemController::class, 'update'])->whereNumber('id');
+    Route::delete('/api/client-systems/{id}', [ClientSystemController::class, 'destroy'])->whereNumber('id');
+    Route::post('/api/client-systems/{id}/mark-credentials-viewed', [ClientSystemController::class, 'markCredentialsViewed'])->whereNumber('id');
+    Route::post('/api/client-systems/{id}/regenerate-credentials', [ClientSystemController::class, 'regenerateCredentials'])->whereNumber('id');
 
     // IP Whitelist Management
     Route::get('/admin/ip-whitelist', function() { return view('admin.ip-whitelist-livewire'); })->name('admin.ip-whitelist.livewire');
@@ -76,8 +73,8 @@ Route::middleware(['cas.auth', 'cas.admin'])->group(function () {
     // Legacy API routes for IP whitelist
     Route::get('/api/ip-whitelist', [IpWhitelistController::class, 'list']);
     Route::post('/api/ip-whitelist', [IpWhitelistController::class, 'store']);
-    Route::put('/api/ip-whitelist/{id}', [IpWhitelistController::class, 'update']);
-    Route::delete('/api/ip-whitelist/{id}', [IpWhitelistController::class, 'destroy']);
+    Route::put('/api/ip-whitelist/{id}', [IpWhitelistController::class, 'update'])->whereNumber('id');
+    Route::delete('/api/ip-whitelist/{id}', [IpWhitelistController::class, 'destroy'])->whereNumber('id');
 
     // User Management - Livewire Implementation
     Route::get('/admin/users', function() { return view('admin.users-livewire'); })->name('admin.users.livewire');
@@ -101,16 +98,18 @@ Route::middleware(['cas.auth', 'cas.admin'])->group(function () {
     Route::get('/api/audit-logs-stats', [AuditLogController::class, 'stats']);
 });
 
-// Logout Routes (POST only — GET logout removed to prevent CSRF/forced logout)
+// Signing out takes a POST request. The GET page only asks: a link or an image
+// on another site must not sign anybody out.
+Route::get('/auth/logout', [AuthController::class, 'showLogout'])->name('logout.confirm');
 Route::post('/auth/logout', [AuthController::class, 'logout'])->name('logout');
 
 // Password Reset Routes
 Route::get('/auth/forgot-password', [ForgotPasswordController::class, 'showForgotForm'])->name('password.request');
 Route::post('/auth/forgot-password', [ForgotPasswordController::class, 'sendResetLink'])->name('password.email')
-    ->middleware('throttle:5,1');
+    ->middleware('throttle:forgot-password');
 Route::get('/auth/reset-password/{token}', [ForgotPasswordController::class, 'showResetForm'])->name('password.reset');
 Route::post('/auth/reset-password', [ForgotPasswordController::class, 'resetPassword'])->name('password.update')
-    ->middleware('throttle:10,1');
+    ->middleware('throttle:reset-password');
 
 // Documentation Routes
 Route::get('/docs', [DocumentationController::class, 'index'])->name('docs');
@@ -139,7 +138,6 @@ Route::get('/docs/client-registration', function() { return view('public.documen
 Route::get('/docs/user-management', function() { return view('public.documentation.user-management'); })->name('docs.user-management');
 Route::get('/docs/two-factor-auth', function() { return view('public.documentation.two-factor-auth'); })->name('docs.two-factor-auth');
 Route::get('/docs/changelog', function() { return view('public.documentation.changelog'); })->name('docs.changelog');
-Route::get('/docs/webhooks', function() { return view('public.documentation.webhooks'); })->name('docs.webhooks');
 Route::get('/docs/sdks', function() { return view('public.documentation.sdks'); })->name('docs.sdks');
 Route::get('/docs/user-guide', function() { return view('public.documentation.user-guide'); })->name('docs.user-guide');
 Route::get('/docs/security-guide', function() { return view('public.documentation.security-guide'); })->name('docs.security-guide');
@@ -148,126 +146,64 @@ Route::get('/docs/api/{endpoint}', [DocumentationController::class, 'apiEndpoint
 
 Route::get('/docs/{section}', [DocumentationController::class, 'section'])->name('docs.section');
 
-Route::get('/downloads/one-system-client-package.zip', function() {
-    $file = public_path('downloads/one-system-client-package.zip');
-    if (!file_exists($file)) {
-        abort(404, 'Package not found');
+// For monitoring. Outside of the "web" group: with sessions in the database, even
+// /health would need the database and could not tell what is broken. Everybody can
+// ask, so the answers say nothing about the data or the server.
+Route::withoutMiddleware('web')->group(function () {
+    Route::get('/health', fn () => response()->json([
+        'status' => 'healthy',
+        'timestamp' => now()->toISOString(),
+    ]))->name('health');
+
+    foreach (['health.database' => '/health/database', 'health.full' => '/health/full'] as $name => $path) {
+        Route::get($path, function () {
+            try {
+                DB::table('cas_user.users')->limit(1)->count();
+            } catch (\Exception $e) {
+                Log::error('Health check (database) failed', ['exception' => $e->getMessage()]);
+
+                return response()->json([
+                    'status' => 'error',
+                    'database' => 'disconnected',
+                    'timestamp' => now()->toISOString(),
+                ], 500);
+            }
+
+            return response()->json([
+                'status' => 'healthy',
+                'database' => 'connected',
+                'timestamp' => now()->toISOString(),
+            ]);
+        })->name($name);
     }
-    return response()->download($file);
-})->name('downloads.laravel-package');
 
-// SDK Package Downloads
-$sdkPackages = [
-    'nodejs-cas-client' => 'downloads.nodejs-package',
-    'python-cas-client' => 'downloads.python-package',
-    'java-cas-client' => 'downloads.java-package',
-    'dotnet-cas-client' => 'downloads.dotnet-package',
-    'javascript-cas-client' => 'downloads.javascript-package',
-    'react-cas-client' => 'downloads.react-package',
-    'nextjs-cas-client' => 'downloads.nextjs-package',
-    'angular-cas-client' => 'downloads.angular-package',
-    'vue-cas-client' => 'downloads.vue-package',
-];
-
-foreach ($sdkPackages as $package => $routeName) {
-    Route::get("/downloads/{$package}.zip", function() use ($package) {
-        $file = public_path("downloads/{$package}.zip");
-        if (!file_exists($file)) {
-            abort(404, 'Package not found');
-        }
-        return response()->download($file);
-    })->name($routeName);
-}
-
-Route::get('/health/database', function() {
-    try {
-        // Connectivity probe only — do not expose entity counts publicly.
-        DB::table('cas_user.users')->limit(1)->count();
-
-        return response()->json([
-            'status' => 'healthy',
-            'database' => 'connected',
-            'timestamp' => now()->toISOString()
-        ]);
-    } catch (\Exception $e) {
-        Log::error('Health check (database) failed', ['exception' => $e->getMessage()]);
-        return response()->json([
-            'status' => 'error',
-            'database' => 'disconnected',
-            'timestamp' => now()->toISOString()
-        ], 500);
-    }
-})->name('health.database');
-
-Route::get('/health', function() {
-    try {
-        return response()->json([
-            'status' => 'healthy',
-            'timestamp' => now()->toISOString()
-        ]);
-    } catch (\Exception $e) {
-        Log::error('Health check failed', ['exception' => $e->getMessage()]);
-        return response()->json([
-            'status' => 'unhealthy',
-            'timestamp' => now()->toISOString()
-        ], 500);
-    }
-})->name('health');
-
-Route::get('/health/full', function() {
-    try {
-        // Connectivity probe only — do not expose version/memory/environment or entity counts publicly.
-        DB::table('cas_user.users')->limit(1)->count();
-
-        return response()->json([
-            'status' => 'healthy',
-            'database' => 'connected',
-            'timestamp' => now()->toISOString()
-        ]);
-    } catch (\Exception $e) {
-        Log::error('Health check (full) failed', ['exception' => $e->getMessage()]);
-        return response()->json([
-            'status' => 'error',
-            'database' => 'disconnected',
-            'timestamp' => now()->toISOString()
-        ], 500);
-    }
-})->name('health.full');
-
-Route::get('/health/redis', function() {
-    try {
-        $cacheStore = config('cache.default');
-        $redisConfigured = $cacheStore === 'redis' || in_array('redis', array_keys(config('cache.stores', [])));
-
-        if (!$redisConfigured) {
+    Route::get('/health/redis', function () {
+        if (config('cache.stores.' . config('cache.default') . '.driver') !== 'redis') {
             return response()->json([
                 'status' => 'not_configured',
                 'redis' => 'not_configured',
-                'timestamp' => now()->toISOString()
+                'timestamp' => now()->toISOString(),
             ]);
         }
 
-        $testKey = 'health_check_' . time();
-        $testValue = 'test_value_' . uniqid();
+        try {
+            $value = uniqid();
+            Cache::put('health_check', $value, 60);
+            $works = Cache::get('health_check') === $value;
+        } catch (\Exception $e) {
+            Log::error('Health check (redis) failed', ['exception' => $e->getMessage()]);
 
-        Cache::put($testKey, $testValue, 60);
-        $retrievedValue = Cache::get($testKey);
-        Cache::forget($testKey);
-
-        $testPassed = ($retrievedValue === $testValue);
+            return response()->json([
+                'status' => 'error',
+                'redis' => 'failed',
+                'timestamp' => now()->toISOString(),
+            ], 500);
+        }
 
         return response()->json([
-            'status' => $testPassed ? 'healthy' : 'warning',
-            'redis' => $testPassed ? 'connected' : 'degraded',
-            'timestamp' => now()->toISOString()
+            'status' => $works ? 'healthy' : 'warning',
+            'redis' => $works ? 'connected' : 'degraded',
+            'timestamp' => now()->toISOString(),
         ]);
-
-    } catch (\Exception $e) {
-        Log::error('Health check (redis) failed', ['exception' => $e->getMessage()]);
-        return response()->json([
-            'status' => 'error',
-            'redis' => 'failed',
-            'timestamp' => now()->toISOString()
-        ], 500);
-    }
-})->name('health.redis');
+    })->name('health.redis');
+});

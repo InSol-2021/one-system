@@ -88,10 +88,10 @@
       cas.login('/'); // come back to this page after the callback completes
     });
 
-    // (d) Logout: clear OUR session, then let the SDK clear CAS + redirect home.
+    // (d) Logout: end OUR session, then let the SDK forget the user, tell CAS and go home.
     document.getElementById('logout-btn').addEventListener('click', async function () {
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
-      cas.logout('/'); // SDK clears its session and POSTs {CAS_BASE}/api/logout
+      cas.logout('/');
     });
 
     init();

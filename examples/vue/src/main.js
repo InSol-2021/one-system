@@ -59,9 +59,8 @@ async function bootstrap() {
 
   const app = createApp(App);
 
-  // Pinia is optional for this SDK, but enabling it lets the sample also expose
-  // the useCasStore() path if desired. The composables (useCasAuth/useCasUser)
-  // used in this sample work without it.
+  // Only useCasStore() needs this. The composables (useCasAuth/useCasUser) used
+  // in this sample work without it.
   app.use(createPinia());
 
   // 1) Install the CAS plugin. The plugin auto-handles `?token=` callbacks by

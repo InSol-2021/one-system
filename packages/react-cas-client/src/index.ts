@@ -24,31 +24,31 @@ export type {
   CasAuthState,
   CasAuthActions,
   CasContextValue,
-} from './types';
+} from './types.js';
 
 // ---------------------------------------------------------------------------
 // Core client
 // ---------------------------------------------------------------------------
-export { CasClient } from './cas-client';
+export { CasClient } from './cas-client.js';
 
 // ---------------------------------------------------------------------------
 // React Context & Provider
 // ---------------------------------------------------------------------------
-export { CasProvider, CasContext } from './CasProvider';
-export type { CasProviderProps } from './CasProvider';
+export { CasProvider, CasContext } from './CasProvider.js';
+export type { CasProviderProps } from './CasProvider.js';
 
 // ---------------------------------------------------------------------------
 // Hooks
 // ---------------------------------------------------------------------------
-export { useCasAuth } from './hooks/useCasAuth';
-export { useCasUser } from './hooks/useCasUser';
-export type { UseCasUserReturn } from './hooks/useCasUser';
+export { useCasAuth } from './hooks/useCasAuth.js';
+export { useCasUser } from './hooks/useCasUser.js';
+export type { UseCasUserReturn } from './hooks/useCasUser.js';
 
 // ---------------------------------------------------------------------------
 // Components
 // ---------------------------------------------------------------------------
-export { CasProtectedRoute } from './components/CasProtectedRoute';
-export type { CasProtectedRouteProps } from './components/CasProtectedRoute';
+export { CasProtectedRoute } from './components/CasProtectedRoute.js';
+export type { CasProtectedRouteProps } from './components/CasProtectedRoute.js';
 
-export { CasLoginButton } from './components/CasLoginButton';
-export type { CasLoginButtonProps } from './components/CasLoginButton';
+export { CasLoginButton } from './components/CasLoginButton.js';
+export type { CasLoginButtonProps } from './components/CasLoginButton.js';

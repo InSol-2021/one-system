@@ -54,7 +54,7 @@
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">1. Overview</h2>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
         The <code class="os-code-inline">@cas-system/nextjs-cas-client</code>
-        SDK wires a Next.js App Router app into the One System CAS server. It ships everything you need: edge middleware to guard
+        SDK wires a Next.js App Router app into the One System CAS server. It ships everything you need: middleware to guard
         routes, App Router route handlers for the SSO callback / logout / user endpoints, server-side session helpers, and a client
         provider with hooks and components. The SDK depends only on the built-in <code class="os-code-inline">fetch</code>
         API — no external HTTP or crypto libraries.
@@ -65,7 +65,7 @@
             <li>A <code class="os-code-inline">CasLoginButton</code> (or the middleware) redirects the browser to <code class="os-code-inline">GET {CAS_SERVER_URL}/sso/login?client_id={CLIENT_ID}</code>.</li>
             <li>After authenticating, the CAS server 302-redirects back to your registered callback with the token appended: <code class="os-code-inline">{callbackUrl}?token={JWT}</code>.</li>
             <li>The callback route handler reads <code class="os-code-inline">token</code> and validates it <strong>server-to-server</strong> via <code class="os-code-inline">POST {CAS_SERVER_URL}/api/validate-token</code> using the <code class="os-code-inline">client_secret</code>. The token is <strong>single-use</strong>.</li>
-            <li>On success the handler sets a signed, <code class="os-code-inline">HttpOnly</code> session cookie and redirects to the app.</li>
+            <li>On success the handler sets an encrypted, <code class="os-code-inline">HttpOnly</code> session cookie and opens the page that the visitor asked for.</li>
         </ol>
     </div>
     <div class="os-alert os-alert-warning">
@@ -95,8 +95,8 @@
 <section id="configuration" class="mb-12">
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">3. Configuration</h2>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
-        Set the CAS connection details as environment variables. The server-side modules read these directly; the cookie is signed
-        with <code class="os-code-inline">CAS_COOKIE_SECRET</code> (falling back to <code class="os-code-inline">CAS_CLIENT_SECRET</code>).
+        Set the CAS connection details as environment variables. The middleware and the session cookie read them directly, so use
+        exactly these names.
     </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>.env.local</span></div>
@@ -105,13 +105,18 @@
 <span style="{{ $var }}">CAS_CLIENT_ID</span>=<span style="{{ $str }}">your_client_id</span>
 <span style="{{ $var }}">CAS_CLIENT_SECRET</span>=<span style="{{ $str }}">your_client_secret</span>
 <span style="{{ $var }}">CAS_CALLBACK_URL</span>=<span style="{{ $str }}">https://your-app.com/api/cas/callback</span>
-<span style="{{ $var }}">CAS_COOKIE_SECRET</span>=<span style="{{ $str }}">a_long_random_string_for_signing_cookies</span>
+<span style="{{ $var }}">CAS_COOKIE_SECRET</span>=<span style="{{ $str }}">a_random_value</span> <span style="{{ $com }}"># openssl rand -base64 32</span>
 
 <span style="{{ $com }}"># Safe to expose for the client-side login redirect</span>
 <span style="{{ $var }}">NEXT_PUBLIC_CAS_SERVER_URL</span>=<span style="{{ $str }}">https://your-cas-server.com</span>
 <span style="{{ $var }}">NEXT_PUBLIC_CAS_CLIENT_ID</span>=<span style="{{ $str }}">your_client_id</span>
 <span style="{{ $var }}">NEXT_PUBLIC_CAS_CALLBACK_URL</span>=<span style="{{ $str }}">https://your-app.com/api/cas/callback</span></code></pre>
     </div>
+    <ul class="space-y-2 text-sm text-[var(--color-ink-2)] list-disc pl-5 mb-6">
+        <li><code class="os-code-inline">CAS_SERVER_URL</code> must be the final address, with <code class="os-code-inline">https://</code>. Requests with the token and the client secret do not follow redirects, and end after 10 seconds.</li>
+        <li><code class="os-code-inline">CAS_CALLBACK_URL</code> also tells the middleware the public host name of your app. Behind a proxy or in a container, Next.js often knows only an internal address.</li>
+        <li><code class="os-code-inline">CAS_COOKIE_SECRET</code> encrypts the session cookie. Use a random value of at least 32 characters. Without it, the cookie uses <code class="os-code-inline">CAS_CLIENT_SECRET</code>. The key also depends on <code class="os-code-inline">CAS_CLIENT_ID</code>, so apps with the same secret do not accept each other's sessions.</li>
+    </ul>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>lib/cas.ts — shared server config</span></div>
         <pre><code><span style="{{ $kw }}">import</span> <span style="{{ $kw }}">type</span> { CasServerConfig } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@cas-system/nextjs-cas-client/server'</span>;
@@ -130,29 +135,43 @@
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
         <code class="os-code-inline">createCasMiddleware</code> guards the configured
         <code class="os-code-inline">protectedPaths</code>. Unauthenticated requests are redirected to your
-        <code class="os-code-inline">loginPath</code> (or straight to the CAS SSO page) with the original URL preserved as <code class="os-code-inline">?returnUrl=…</code>.
+        <code class="os-code-inline">loginPath</code> (or straight to the CAS SSO page). The middleware keeps the requested address in a
+        cookie for 10 minutes, and the callback handler opens it after the login.
     </p>
     <div class="os-codeblock">
-        <div class="os-codeblock-head"><span>middleware.ts (project root)</span></div>
+        <div class="os-codeblock-head"><span>proxy.ts, or middleware.ts before Next.js 16 (project root)</span></div>
         <pre><code><span style="{{ $kw }}">import</span> { createCasMiddleware } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@cas-system/nextjs-cas-client/middleware'</span>;
 
 <span style="{{ $kw }}">export default</span> <span style="{{ $fn }}">createCasMiddleware</span>({
   protectedPaths: [<span style="{{ $str }}">'/dashboard'</span>, <span style="{{ $str }}">'/admin'</span>, <span style="{{ $str }}">'/settings'</span>],
-  publicPaths:    [<span style="{{ $str }}">'/api/health'</span>],
-  loginPath:      <span style="{{ $str }}">'/login'</span>, <span style="{{ $com }}">// optional — omit to redirect straight to CAS</span>
-});
-
-<span style="{{ $kw }}">export const</span> config = {
-  matcher: [<span style="{{ $str }}">'/((?!_next/static|_next/image|favicon.ico).*)'</span>],
-};</code></pre>
+  publicPaths:    [<span style="{{ $str }}">'/dashboard/help'</span>], <span style="{{ $com }}">// optional: exceptions below a protected path</span>
+  loginPath:      <span style="{{ $str }}">'/login'</span>, <span style="{{ $com }}">// optional: omit it to redirect straight to CAS</span>
+});</code></pre>
     </div>
+    <div class="os-alert os-alert-warning mt-6">
+        <i class="fas fa-shield-halved mt-0.5"></i>
+        <div>
+            <strong>Do not add a <code class="os-code-inline">matcher</code>.</strong> The middleware lets the files of Next.js itself through.
+            On an address that a <code class="os-code-inline">matcher</code> leaves out, it can neither ask for a login nor remove a forged
+            <code class="os-code-inline">x-cas-user</code> header. For example, <code class="os-code-inline">/dashboard/:path*</code> leaves out
+            <code class="os-code-inline">/Dashboard/…</code>, which <code class="os-code-inline">rewrites()</code> accepts.
+        </div>
+    </div>
+    <ul class="space-y-2 text-sm text-[var(--color-ink-2)] list-disc pl-5 mt-6">
+        <li>An entry is a plain path and covers everything below it. A pattern such as <code class="os-code-inline">/admin/*</code> is refused: every request gets status 500, and the log says which entry to change.</li>
+        <li>With <code class="os-code-inline">rewrites()</code>, list the address that the browser asks for, not only its destination.</li>
+        <li>Protected pages are sent with <code class="os-code-inline">Cache-Control: private, no-store</code>, so that no shared cache gives them to somebody else.</li>
+        <li>Do not set <code class="os-code-inline">skipProxyUrlNormalize</code> (<code class="os-code-inline">skipMiddlewareUrlNormalize</code> before Next.js 16). With it, the middleware lets requests for the data of protected pages through.</li>
+        <li>The middleware is the first check, not the only one. Also call <code class="os-code-inline">getCasSession()</code> or <code class="os-code-inline">withCasAuth()</code> where you load the data.</li>
+        <li>Keep Next.js up to date. Several older versions let a caller skip any middleware. The oldest ones without such a known gap are 15.5.18 and 16.2.11 (December 2026). Next.js 14 no longer gets security fixes.</li>
+    </ul>
 </section>
 
 <section id="handlers" class="mb-12">
     <h2 class="text-xl font-bold text-[var(--color-ink)] mb-4">5. API Route Handlers</h2>
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
-        Wire up three App Router route handlers. The callback validates the single-use token and creates the session; logout invalidates
-        it; the user endpoint hydrates the client provider.
+        Wire up three App Router route handlers. The callback validates the single-use token and creates the session; logout deletes
+        the session cookie; the user endpoint hydrates the client provider.
     </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>app/api/cas/callback/route.ts</span></div>
@@ -160,7 +179,7 @@
 <span style="{{ $kw }}">import</span> { casConfig } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@/lib/cas'</span>;
 
 <span style="{{ $com }}">// Reads ?token=JWT, validates it server-to-server, sets the session cookie,</span>
-<span style="{{ $com }}">// then redirects to afterLoginUrl (or the captured ?returnUrl).</span>
+<span style="{{ $com }}">// then opens the page that the visitor asked for, or afterLoginUrl.</span>
 <span style="{{ $kw }}">export const</span> GET = <span style="{{ $fn }}">createCallbackHandler</span>({
   cas: casConfig,
   afterLoginUrl: <span style="{{ $str }}">'/dashboard'</span>,
@@ -180,8 +199,26 @@
         <div class="os-codeblock-head"><span>app/api/cas/user/route.ts</span></div>
         <pre><code><span style="{{ $kw }}">import</span> { createUserHandler } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@cas-system/nextjs-cas-client/handlers'</span>;
 
-<span style="{{ $com }}">// Returns { user } from the signed session cookie, or 401 when absent.</span>
+<span style="{{ $com }}">// Returns { user } from the encrypted session cookie, or 401 when absent.</span>
 <span style="{{ $kw }}">export const</span> GET = <span style="{{ $fn }}">createUserHandler</span>();</code></pre>
+    </div>
+    <div class="os-alert mt-6">
+        <i class="fas fa-right-from-bracket mt-0.5"></i>
+        <div>
+            <strong>Signing out</strong> of your application does not end the session at One System. To end that too, send the
+            browser to <code class="os-code-inline">{CAS URL}/auth/logout</code>, where the person confirms it. For example, put a link to it on the page that
+            people see after signing out. Your server keeps no list of sessions: signing out deletes the cookie in that browser, and
+            a copy made earlier stays valid until it expires, after 8 hours or the <code class="os-code-inline">maxAge</code> of the callback handler.
+        </div>
+    </div>
+    <div class="os-alert mt-6">
+        <i class="fas fa-link mt-0.5"></i>
+        <div>
+            <strong>Linked accounts.</strong> People can connect their One System account with an account they already have in your
+            application. One System then sends the name of that account in both <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, together with
+            <code class="os-code-inline">is_linked: true</code>. So <code class="os-code-inline">email</code> is not always an address. Look for an existing account of your own by name only if
+            <code class="os-code-inline">is_linked</code> is <code class="os-code-inline">true</code>; otherwise recognise people by <code class="os-code-inline">id</code>, which never changes.
+        </div>
     </div>
 </section>
 
@@ -272,6 +309,43 @@
   );
 }</code></pre>
     </div>
+    <div class="os-alert mt-6 mb-6">
+        <i class="fas fa-user-tag mt-0.5"></i>
+        <div>
+            <strong>Roles.</strong> One System does not send roles. Role checks refuse everybody unless your application adds a role
+            to the user itself. The place for that is a callback route of your own, instead of
+            <code class="os-code-inline">createCallbackHandler()</code>. Such a route also decides itself which page to open.
+        </div>
+    </div>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>app/api/cas/callback/route.ts — with roles</span></div>
+        <pre><code><span style="{{ $kw }}">import</span> { cookies } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'next/headers'</span>;
+<span style="{{ $kw }}">import</span> { redirect } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'next/navigation'</span>;
+<span style="{{ $kw }}">import</span> <span style="{{ $kw }}">type</span> { NextRequest } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'next/server'</span>;
+<span style="{{ $kw }}">import</span> { CasClient, setCasSession } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@cas-system/nextjs-cas-client/server'</span>;
+<span style="{{ $kw }}">import</span> { casConfig } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@/lib/cas'</span>;
+
+<span style="{{ $kw }}">const</span> cas = <span style="{{ $kw }}">new</span> <span style="{{ $fn }}">CasClient</span>(casConfig);
+
+<span style="{{ $com }}">// In a real application, a query of your database.</span>
+<span style="{{ $kw }}">const</span> ROLES: Record&lt;string, string[]&gt; = { <span style="{{ $str }}">'7'</span>: [<span style="{{ $str }}">'admin'</span>] };
+
+<span style="{{ $kw }}">export async function</span> <span style="{{ $fn }}">GET</span>(request: NextRequest) {
+  <span style="{{ $kw }}">const</span> token = request.nextUrl.searchParams.<span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'token'</span>);
+  <span style="{{ $kw }}">const</span> user = token ? <span style="{{ $kw }}">await</span> cas.<span style="{{ $fn }}">validateToken</span>(token) : <span style="{{ $kw }}">null</span>;
+  <span style="{{ $kw }}">if</span> (!user) <span style="{{ $fn }}">redirect</span>(<span style="{{ $str }}">'/login?error=invalid_token'</span>);
+
+  <span style="{{ $kw }}">await</span> <span style="{{ $fn }}">setCasSession</span>(<span style="{{ $kw }}">await</span> <span style="{{ $fn }}">cookies</span>(), { ...user, roles: ROLES[user.id] ?? [] });
+  <span style="{{ $fn }}">redirect</span>(<span style="{{ $str }}">'/dashboard'</span>);
+}</code></pre>
+    </div>
+    <div class="os-alert os-alert-warning mt-6">
+        <i class="fas fa-triangle-exclamation mt-0.5"></i>
+        <div>
+            <code class="os-code-inline">CasProtectedRoute</code> decides what the browser shows. It does not protect data, so also check the user on the server,
+            with <code class="os-code-inline">getCasSession()</code> or <code class="os-code-inline">withCasAuth()</code>.
+        </div>
+    </div>
 </section>
 
 <section id="flow" class="mb-12">
@@ -279,19 +353,22 @@
     <p class="text-[var(--color-ink-2)] leading-relaxed mb-4">
         A minimal login page that kicks off the SSO flow. The button redirects to the CAS server; after authentication the browser lands
         on <code class="os-code-inline">/api/cas/callback?token=…</code>, the handler validates the token server-to-server and sets the
-        session cookie, then the user is redirected to <code class="os-code-inline">/dashboard</code>.
+        session cookie, then the browser opens the page that the visitor asked for, or <code class="os-code-inline">/dashboard</code>.
+        After a failed login, the browser comes back to <code class="os-code-inline">/login?error=…</code>.
     </p>
     <div class="os-codeblock mb-6">
         <div class="os-codeblock-head"><span>app/login/page.tsx</span></div>
-        <pre><code><span style="{{ $str }}">'use client'</span>;
-<span style="{{ $kw }}">import</span> { CasLoginButton } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@cas-system/nextjs-cas-client'</span>;
+        <pre><code><span style="{{ $kw }}">import</span> { CasLoginButton } <span style="{{ $kw }}">from</span> <span style="{{ $str }}">'@cas-system/nextjs-cas-client'</span>;
 
-<span style="{{ $kw }}">export default function</span> <span style="{{ $fn }}">LoginPage</span>() {
+<span style="{{ $kw }}">type</span> Props = { searchParams: Promise&lt;{ error?: string }&gt; };
+
+<span style="{{ $kw }}">export default async function</span> <span style="{{ $fn }}">LoginPage</span>({ searchParams }: Props) {
+  <span style="{{ $kw }}">const</span> { error } = <span style="{{ $kw }}">await</span> searchParams;
   <span style="{{ $kw }}">return</span> (
     &lt;main&gt;
       &lt;h1&gt;Sign in&lt;/h1&gt;
-      <span style="{{ $com }}">{/* Redirects to /dashboard after a successful round-trip */}</span>
-      &lt;CasLoginButton returnUrl=<span style="{{ $str }}">"/dashboard"</span>&gt;Continue with SSO&lt;/CasLoginButton&gt;
+      {error &amp;&amp; &lt;p&gt;The login did not work. Please try again.&lt;/p&gt;}
+      &lt;CasLoginButton&gt;Continue with SSO&lt;/CasLoginButton&gt;
     &lt;/main&gt;
   );
 }</code></pre>
@@ -313,14 +390,14 @@
 
 <span style="{{ $com }}">// POST {CAS_SERVER_URL}/api/validate-token { token, client_id, client_secret }</span>
 <span style="{{ $kw }}">const</span> user = <span style="{{ $kw }}">await</span> cas.<span style="{{ $fn }}">validateToken</span>(token!);
-<span style="{{ $kw }}">if</span> (user &amp;&amp; CasClient.<span style="{{ $fn }}">hasAnyRole</span>(user, [<span style="{{ $str }}">'admin'</span>, <span style="{{ $str }}">'editor'</span>])) {
-  <span style="{{ $com }}">// authorised</span>
+<span style="{{ $kw }}">if</span> (user) {
+  <span style="{{ $com }}">// user.id, user.username, user.email</span>
 }</code></pre>
     </div>
 
     <div class="os-alert os-alert-success">
         <i class="fas fa-check-circle mt-0.5"></i>
-        <div><strong>Done!</strong> The middleware now guards your protected paths, the callback creates a signed session on the single-use token, and client components read the user via <code class="os-code-inline">useCasAuth</code>. Serve over HTTPS in production so the <code class="os-code-inline">Secure</code> session cookie is honoured.</div>
+        <div><strong>Done!</strong> The middleware now guards your protected paths, the callback creates an encrypted session cookie on the single-use token, and client components read the user via <code class="os-code-inline">useCasAuth</code>. Serve over HTTPS in production so the <code class="os-code-inline">Secure</code> session cookie is honoured.</div>
     </div>
 </section>
 
@@ -345,6 +422,7 @@
   <span style="{{ $kw }}">return</span> NextResponse.<span style="{{ $fn }}">json</span>({ valid: ok }, { status: ok ? 200 : 401 });
 }</code></pre>
     </div>
+    @include('public.documentation.partials.credential-check-note')
 </section>
 
 <section class="border-t border-[var(--color-line)] pt-10">

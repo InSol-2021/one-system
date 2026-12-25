@@ -18,8 +18,15 @@ A small runnable Laravel app with **two ways to sign in, sharing one session**:
   `{"username","password","client_validation":true}`) it replies with
   `200 {"success": true}` for valid credentials or `401 {"success": false}` for
   invalid — and **does not** create a browser session for that call.
+- After 10 wrong passwords for one account, or 100 from one address, `POST /login`
+  tests no more of them until 15 minutes after the first (`GuessLimit.php`). The CAS
+  server then gets `429 {"success": false}`. If this app runs behind a proxy, name it
+  with `trustProxies()` in `bootstrap/app.php`. Otherwise all visitors count as one
+  address.
 
-Demo accounts (seeded on first run, passwords hashed with bcrypt):
+Demo accounts (seeded on first run, passwords hashed with bcrypt). They are for
+this sample only: everybody can read these passwords, so remove the accounts from
+any real app.
 
 | Username | Password |
 | --- | --- |
@@ -32,11 +39,12 @@ Demo accounts (seeded on first run, passwords hashed with bcrypt):
    server's `/sso/login`.
 2. **(b) Handle the callback + (c) validate the token** — `GET /callback?token=…`
    validates the single-use JWT **server-to-server** through the package, then
-   creates this app's own session.
+   creates this app's own session. The token itself is not stored.
 3. **(c) Show the authenticated user** — `GET /` displays the user's id /
    username / email and whether they signed in locally or via CAS.
-4. **(d) Logout** — `POST /logout` clears the session (and best-effort tells the
-   CAS server).
+4. **(d) Logout** — `POST /logout` clears this app's session. It does not end the
+   session at the CAS server. To end that too, send the browser to
+   `{CAS_PUBLIC_URL}/auth/logout`, where the person confirms it.
 
 Everything CAS-related goes through the package's documented public API — the
 **`CasClient` facade** (`getLoginUrl`, `validateToken`, `logout`) — exactly as the
@@ -53,7 +61,7 @@ dependency, resolved from the public Packagist registry:
 "require": { "cas-system/laravel-client": "^1.0.0" }
 ```
 
-`composer install` downloads the published package (currently `1.0.0`) into
+`composer install` downloads the newest published 1.x version into
 `vendor/cas-system/laravel-client` like any other third-party dependency — there
 is no local path repository and no monorepo symlink involved.
 
@@ -64,6 +72,7 @@ is no local path repository and no monorepo symlink involved.
 | `routes/web.php` | Routes: `/`, `/login` (GET+POST), `/cas/login`, `/callback`, `/logout` |
 | `app/Http/Controllers/AuthController.php` | Both auth flows (local + CAS), using the `CasClient` facade for CAS |
 | `app/Support/LocalUserStore.php` | SQLite-backed local user store (PDO): create table, seed demo users, validate credentials |
+| `app/Support/GuessLimit.php` | Limit for wrong passwords |
 | `config/database.php` | SQLite connection for the local user store |
 | `config/cas-client.php` | Package config (copy), wired to env vars |
 | `resources/views/login.blade.php` | Local login form (+ CAS button) |
@@ -72,7 +81,7 @@ is no local path repository and no monorepo symlink involved.
 
 ## Prerequisites
 
-- PHP 8.1+ with `mbstring`, `openssl`, `curl`, `tokenizer`, `xml` (and `zip` for Composer installs)
+- PHP 8.2+ with `mbstring`, `openssl`, `curl`, `tokenizer`, `xml` (and `zip` for Composer installs)
 - Composer 2
 - A running **One System CAS server** reachable at `CAS_BASE_URL`
 - A **client system registered in the CAS server** with:
@@ -108,11 +117,12 @@ Open <http://localhost:9101>, then either:
 
 Either path shows your user on `/`.
 
-> Sessions and the package's user cache use the file driver. The only database is
+> Sessions and the login limit use files in `storage/`. The only database is
 > a small SQLite file (`database/app.db`) for the local username/password store;
 > it is created and seeded automatically on first request (no `php artisan
 > migrate` needed). Requires the `pdo_sqlite` PHP extension (already installed in
-> the Docker image). (`config/cas-client.php` keeps `create_local_users = false`.)
+> the Docker image). CAS users are kept in the session only (`config/cas-client.php`
+> has `local_login = false`).
 
 ## Run with Docker
 

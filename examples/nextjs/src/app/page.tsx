@@ -16,7 +16,8 @@ export const dynamic = 'force-dynamic'; // auth state is per-request
 
 export default async function HomePage() {
   const session = await getCasSession(await cookies());
-  const isLocal = session?.user.id?.startsWith('local:') ?? false;
+  // The CAS server sends numeric ids; local accounts get "local:<id>" in /api/login.
+  const isLocal = String(session?.user.id).startsWith('local:');
 
   return (
     <div className="card">

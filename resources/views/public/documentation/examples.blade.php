@@ -89,7 +89,7 @@ curl -X POST https://your-one-system.com/api/validate-token \
         </div>
         <pre><code>// Express route registered as your client's callback_url.
 // The client_secret stays on the server and is never exposed to the browser.
-app.get('/cas/callback', async (req, res) =&gt; {
+app.get('/cas/callback', async (req, res, next) =&gt; {
   const { token } = req.query;
 
   const result = await fetch('https://your-one-system.com/api/validate-token', {
@@ -104,8 +104,12 @@ app.get('/cas/callback', async (req, res) =&gt; {
 
   const data = await result.json(); // { valid, user, expires_at }
   if (result.status === 200 &amp;&amp; data.valid) {
-    req.session.user = data.user; // create your app's own session
-    return res.redirect('/');
+    // Always start a new session: nobody else can know its id.
+    return req.session.regenerate((error) =&gt; {
+      if (error) return next(error);
+      req.session.user = data.user;
+      res.redirect('/');
+    });
   }
   return res.status(401).send('Invalid or expired token');
 });</code></pre>
@@ -121,6 +125,8 @@ app.get('/cas/callback', async (req, res) =&gt; {
             <span>PHP</span>
         </div>
         <pre><code>&lt;?php
+session_start();
+
 // Read the single-use token from the callback query string.
 $token = $_GET['token'] ?? '';
 
@@ -139,9 +145,14 @@ $response = json_decode(curl_exec($ch), true);
 curl_close($ch);
 
 if (($response['valid'] ?? false) === true) {
+    session_regenerate_id(true);           // nobody else can know the new id
     $_SESSION['user'] = $response['user']; // { id, username, email }
     header('Location: /');
-}</code></pre>
+    exit;
+}
+
+http_response_code(401);
+exit('Invalid or expired token');</code></pre>
     </div>
 </section>
 
@@ -164,10 +175,11 @@ def validate_token(token):
             'client_id': os.environ['ONE_SYSTEM_CLIENT_ID'],
             'client_secret': os.environ['ONE_SYSTEM_CLIENT_SECRET'],
         },
+        timeout=10,
     )
     data = response.json()  # { valid, user, expires_at }
     if response.status_code == 200 and data.get('valid'):
-        return data['user']  # create your app's own session from this
+        return data['user']  # put it into a new session of your app
     return None</code></pre>
     </div>
 </section>
@@ -175,7 +187,7 @@ def validate_token(token):
 {{-- Service-to-service issuance --}}
 <section class="border-t border-[var(--color-line)] pt-10">
     <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-4">Service-to-service token issuance</h2>
-    <p class="text-sm text-[var(--color-muted)] mb-4">From a trusted, IP-whitelisted backend you can issue a token for a known user without a browser round trip. This returns a <code class="os-code-inline">redirect_url</code> you can hand to the user to log them straight in.</p>
+    <p class="text-sm text-[var(--color-muted)] mb-4">From a trusted backend you can issue a token for a known user. Your server vouches for the user: One System asks for no password or two-factor code. This returns a <code class="os-code-inline">redirect_url</code> you can hand to the user to log them straight in.</p>
     <div class="os-codeblock">
         <div class="os-codeblock-head">
             <span>terminal</span>

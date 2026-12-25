@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
+import javax.servlet.http.HttpSession;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
@@ -35,6 +36,8 @@ import java.util.Map;
  *       {@code {"success": false}} (HTTP 401) for invalid - WITHOUT creating a
  *       browser session.</li>
  * </ol>
+ *
+ * <p>After too many wrong passwords, both get a 429 for a while, see {@link GuessLimit}.</p>
  */
 @RestController
 public class LoginController {
@@ -43,10 +46,12 @@ public class LoginController {
     private static final String SESSION_USER_KEY = "cas_user";
 
     private final LocalUserStore users;
+    private final GuessLimit guesses;
     private final ObjectMapper json = new ObjectMapper();
 
-    public LoginController(LocalUserStore users) {
+    public LoginController(LocalUserStore users, GuessLimit guesses) {
         this.users = users;
+        this.guesses = guesses;
     }
 
     // ------------------------------------------------------------------
@@ -67,29 +72,42 @@ public class LoginController {
     public Object login(HttpServletRequest request, HttpServletResponse response) throws IOException {
         Credentials creds = readCredentials(request);
 
+        // Behind a proxy, set server.forward-headers-strategy=native in application.properties.
+        // Otherwise all visitors count as one address.
+        String address = request.getRemoteAddr();
+        boolean allowed = guesses.tryCount(creds.username, address);
+        boolean ok = allowed && users.verifyCredentials(creds.username, creds.password);
+        if (ok) {
+            guesses.takeBack(creds.username, address);
+        }
+        int refused = allowed ? 401 : 429;
+
         if (isValidationCall(request, creds)) {
             // CAS link-validation: JSON only, NEVER a session.
-            boolean ok = users.verifyCredentials(creds.username, creds.password);
-            writeJson(response, ok ? 200 : 401, Map.of("success", ok));
+            writeJson(response, ok ? 200 : refused, Map.of("success", ok));
             return null;
         }
 
         // Browser form login.
-        if (users.verifyCredentials(creds.username, creds.password)) {
+        if (ok) {
             // Establish the app's OWN session - the same attribute the CAS flow
             // uses - so the rest of the app treats local + CAS users uniformly.
             Map<String, Object> user = new LinkedHashMap<>();
             user.put("username", creds.username);
             user.put("auth_method", "local");
-            request.getSession(true).setAttribute(SESSION_USER_KEY, user);
+            HttpSession session = request.getSession(true);
+            request.changeSessionId(); // an id from before the login must not work after it
+            session.setAttribute(SESSION_USER_KEY, user);
             response.sendRedirect("/");
             return null;
         }
 
         // Failure: re-render the form with an error (and don't echo the password).
-        response.setStatus(401);
+        response.setStatus(refused);
         response.setContentType("text/html;charset=UTF-8");
-        return formPage("Invalid username or password.");
+        return formPage(allowed
+                ? "Invalid username or password."
+                : "Too many wrong passwords. Please try again in 15 minutes.");
     }
 
     // ------------------------------------------------------------------

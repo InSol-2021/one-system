@@ -98,13 +98,13 @@
   "expires_at": "2026-06-18T12:00:00Z"
 }</code></pre>
     </div>
-    <p class="text-sm text-[var(--color-muted)] mt-3">An invalid, expired, or already-used token returns <code class="os-code-inline">401</code> with <code class="os-code-inline">{ "error": "..." }</code>.</p>
+    <p class="text-sm text-[var(--color-muted)] mt-3">An invalid, expired, or already-used token returns <code class="os-code-inline">401</code> with <code class="os-code-inline">{ "error": "..." }</code>. <code class="os-code-inline">expires_at</code> is the time until which your application may keep the user signed in, eight hours after the sign-in by default.</p>
 </section>
 
 {{-- Service-to-service issuance --}}
 <section class="mb-12">
     <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-5">Service-to-service token issuance</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">For trusted back-channel sign-in, a whitelisted server can request a token directly. This endpoint is IP-whitelisted.</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">For trusted back-channel sign-in, a server can request a token directly. It vouches for the user: One System asks for no password or two-factor code. Limit the endpoint to your own servers under <strong>Admin &rarr; IP whitelist</strong>.</p>
     <div class="os-codeblock mb-4">
         <div class="os-codeblock-head">
             <span class="flex items-center gap-2"><span class="os-badge os-badge-accent">POST</span> {CAS_BASE}/api/sso/token</span>
@@ -135,7 +135,7 @@
         <div class="os-card p-5">
             <div class="os-icon-tile os-icon-tile-ink mb-3"><i class="fas fa-circle-plus"></i></div>
             <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-1">Issued</h3>
-            <p class="text-xs text-[var(--color-muted)]">A signed JWT (HS256, server secret) is created after successful authentication and carries the user's claims.</p>
+            <p class="text-xs text-[var(--color-muted)]">A signed JWT (HS256, server secret) is created after successful authentication. It names the client system and an expiry time, but contains no personal data.</p>
         </div>
         <div class="os-card p-5">
             <div class="os-icon-tile os-icon-tile-ink mb-3"><i class="fas fa-circle-check"></i></div>
@@ -145,7 +145,7 @@
         <div class="os-card p-5">
             <div class="os-icon-tile os-icon-tile-ink mb-3"><i class="fas fa-circle-xmark"></i></div>
             <h3 class="text-sm font-semibold text-[var(--color-ink)] mb-1">Expired / consumed</h3>
-            <p class="text-xs text-[var(--color-muted)]">Tokens expire at <code class="os-code-inline">expires_at</code> or once consumed. Reuse or expiry returns <code class="os-code-inline">401</code>.</p>
+            <p class="text-xs text-[var(--color-muted)]">A token expires after five minutes (<code class="os-code-inline">SSO_TOKEN_TTL</code>), or as soon as it has been validated. After that it returns <code class="os-code-inline">401</code>.</p>
         </div>
     </div>
 </section>
@@ -153,37 +153,13 @@
 {{-- 2FA Flow --}}
 <section class="mb-12">
     <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-5">Two-factor authentication</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">When 2FA is enabled, the login flow inserts an extra verification step before a full token is issued:</p>
-    <div class="os-codeblock">
-        <div class="os-codeblock-head">
-            <span>2FA challenge flow</span>
-            <span>http</span>
-        </div>
-        <pre><code><span class="text-[var(--color-faint)]">// Step 1: Initial login returns a 2FA challenge</span>
-{
-  "requires_2fa": true,
-  "temp_token": "temp_eyJhbGci..."
-}
-
-<span class="text-[var(--color-faint)]">// Step 2: Submit the TOTP code with the temp token</span>
-POST {CAS_BASE}/api/sso/verify-2fa
-{
-  "temp_token": "temp_eyJhbGci...",
-  "totp_code": "123456"
-}
-
-<span class="text-[var(--color-faint)]">// Step 3: Receive the full JWT token</span>
-{
-  "success": true,
-  "token": "eyJhbGciOiJIUzI1NiIs..."
-}</code></pre>
-    </div>
+    <p class="text-sm text-[var(--color-ink-2)]">If a user has switched on 2FA, One System asks for the code on its own sign-in pages before it issues a token. Your application needs no code for it. See <a href="{{ route('docs.two-factor-auth') }}" class="font-medium text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">two-factor authentication</a>.</p>
 </section>
 
 {{-- Other endpoints --}}
 <section class="mb-12">
     <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-5">Other authentication endpoints</h2>
-    <div class="os-card overflow-hidden">
+    <div class="os-card overflow-x-auto">
         <table class="w-full text-sm">
             <thead class="bg-[var(--color-surface-2)] border-b border-[var(--color-line)]">
                 <tr>
@@ -193,9 +169,9 @@ POST {CAS_BASE}/api/sso/verify-2fa
                 </tr>
             </thead>
             <tbody class="divide-y divide-[var(--color-line)]">
-                <tr><td class="px-5 py-3"><span class="os-badge">POST</span></td><td class="px-5 py-3 font-mono text-xs text-[var(--color-ink-2)]">/api/login</td><td class="px-5 py-3 text-[var(--color-muted)]">Direct credential login with <code class="os-code-inline">login</code> and <code class="os-code-inline">password</code>.</td></tr>
-                <tr><td class="px-5 py-3"><span class="os-badge">POST</span></td><td class="px-5 py-3 font-mono text-xs text-[var(--color-ink-2)]">/api/logout</td><td class="px-5 py-3 text-[var(--color-muted)]">End the session and invalidate the active token.</td></tr>
-                <tr><td class="px-5 py-3"><span class="os-badge">GET</span></td><td class="px-5 py-3 font-mono text-xs text-[var(--color-ink-2)]">/api/user</td><td class="px-5 py-3 text-[var(--color-muted)]">Return the authenticated user's profile.</td></tr>
+                <tr><td class="px-5 py-3"><span class="os-badge">POST</span></td><td class="px-5 py-3 font-mono text-xs text-[var(--color-ink-2)]">/api/login</td><td class="px-5 py-3 text-[var(--color-muted)]">Sign in with <code class="os-code-inline">login</code> (user name or email) and <code class="os-code-inline">password</code>. Accounts with 2FA continue in the browser.</td></tr>
+                <tr><td class="px-5 py-3"><span class="os-badge">POST</span></td><td class="px-5 py-3 font-mono text-xs text-[var(--color-ink-2)]">/api/logout</td><td class="px-5 py-3 text-[var(--color-muted)]">End the browser's session at One System. Works only on its own pages; from elsewhere, send the browser to <code class="os-code-inline">/auth/logout</code>.</td></tr>
+                <tr><td class="px-5 py-3"><span class="os-badge">GET</span></td><td class="px-5 py-3 font-mono text-xs text-[var(--color-ink-2)]">/api/user</td><td class="px-5 py-3 text-[var(--color-muted)]">Return the user who is signed in to One System in this browser.</td></tr>
             </tbody>
         </table>
     </div>
@@ -203,20 +179,16 @@ POST {CAS_BASE}/api/sso/verify-2fa
 
 {{-- Logout --}}
 <section class="border-t border-[var(--color-line)] pt-10">
-    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-5">Logout &amp; session termination</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">Logging out invalidates the user's token so it can no longer be validated by any client.</p>
-    <div class="os-codeblock">
-        <div class="os-codeblock-head">
-            <span class="flex items-center gap-2"><span class="os-badge os-badge-accent">POST</span> {CAS_BASE}/api/logout</span>
-            <span>json</span>
-        </div>
-        <pre><code>{
-  "token": "eyJhbGciOiJIUzI1NiIs..."
-}</code></pre>
-    </div>
+    <h2 class="text-xs font-semibold text-[var(--color-faint)] uppercase tracking-widest mb-5">Logout</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">There are two separate sessions: the one of your application, and the one at One System.</p>
+    <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
+        <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i><span><strong>Your application</strong> ends its own session. One System cannot do that for you.</span></li>
+        <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i><span><strong>One System</strong> ends its session when the user signs out there. To offer that in your application, send the browser to <code class="os-code-inline">{CAS_BASE}/auth/logout</code>: the page asks the user, and then signs out. A request from your server or from a script on your page ends nothing, because it carries no session.</span></li>
+        <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i><span>As long as the session at One System lasts, <code class="os-code-inline">/sso/login</code> signs the user in again without a password.</span></li>
+    </ul>
     <div class="os-alert mt-4">
         <i class="fas fa-circle-info mt-0.5"></i>
-        <span>Serve every endpoint over HTTPS in production and configure <code class="os-code-inline">JWT_SECRET</code> and <code class="os-code-inline">CORS_ALLOWED_ORIGINS</code> via environment variables.</span>
+        <span>Serve every endpoint over HTTPS in production. Tokens and session cookies travel with these requests.</span>
     </div>
 </section>
 @endsection

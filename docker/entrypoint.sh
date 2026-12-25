@@ -2,57 +2,38 @@
 
 set -e
 
-echo "Starting One System entrypoint..."
+for name in APP_KEY JWT_SECRET; do
+    if [ -z "${!name}" ]; then
+        echo "$name is not set. See .env.example." >&2
+        exit 1
+    fi
+done
 
-echo "Waiting for database connection..."
-until php artisan db:show --database=pgsql; do
-    echo "Database not ready, waiting 5 seconds..."
+# A proxy on this server reaches the container from the container's own network,
+# where nobody else has an address.
+if [ -z "$TRUSTED_PROXIES" ]; then
+    TRUSTED_PROXIES=$(ip -o addr show | awk '{ list = list sep $4; sep = "," } END { print list }')
+    export TRUSTED_PROXIES
+fi
+
+echo "Waiting for the database..."
+until reply=$(php artisan db:show --database=pgsql 2>&1); do
+    echo "Next attempt in 5 seconds:$(echo "$reply" | tr -s '[:space:]' ' ' | cut -c1-300)"
     sleep 5
 done
 
-echo "Database connected successfully!"
-
-echo "Running Laravel setup commands..."
-
-if grep -q "APP_KEY=base64::CHANGEME" /var/www/html/.env; then
-    echo "Generating application key..."
-    php artisan key:generate --force
-fi
-
-echo "Caching configuration..."
-php artisan config:cache
-
-echo "Running database migrations..."
 php artisan migrate --force
 
-# Only seed automatically outside production, or when explicitly opted in via
-# RUN_SEED=true. The seeders include credential fixtures (e.g. ClientSystemSeeder)
-# that would reset client secrets to known values on every boot if run in prod.
+# Creates the first administrator if there is none, and prints the password.
+# Existing accounts and client systems are never changed.
 if [ "$APP_ENV" = "local" ] || [ "$APP_ENV" = "development" ] || [ "$RUN_SEED" = "true" ]; then
-    echo "Seeding database..."
     php artisan db:seed --force
-else
-    echo "Skipping database seeding (APP_ENV=$APP_ENV; set RUN_SEED=true to override)."
 fi
 
-echo "Creating storage symlink..."
-php artisan storage:link || true
-
-echo "Optimizing application..."
-php artisan route:cache
-php artisan view:cache
 php artisan optimize
 
-echo "Setting proper permissions..."
-chown -R www:www /var/www/html/storage
-chown -R www:www /var/www/html/bootstrap/cache
-chmod -R 775 /var/www/html/storage
-chmod -R 775 /var/www/html/bootstrap/cache
+# The commands above ran as root and may have written to the log or the cache.
+chown -R www:www storage
 
-#mkdir -p /var/log/supervisor
-#mkdir -p /var/www/html/storage/logs
-
-echo "One System setup completed!"
-
-echo "Starting supervisor..."
+echo "One System is ready."
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf

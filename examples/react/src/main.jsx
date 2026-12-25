@@ -47,13 +47,13 @@ function Bootstrap() {
     );
   }
 
-  // CasProvider auto-handles the ?token=... callback on mount: it extracts the
-  // token, POSTs it to backendValidateUrl, stores the returned CasUser in
-  // sessionStorage, cleans the URL, and exposes everything via useCasAuth().
+  // CasProvider auto-handles the ?token=... callback: it takes the token out of
+  // the URL, POSTs it to backendValidateUrl, stores the returned CasUser (but not
+  // the token) in sessionStorage, and exposes everything via useCasAuth().
   return (
     <CasProvider
       config={config}
-      onAuthSuccess={(user) => console.log('[CAS] authenticated:', user.username)}
+      onAuthSuccess={() => console.log('[CAS] authenticated')}
       onAuthError={(err) => console.error('[CAS] auth failed:', err)}
     >
       <App />

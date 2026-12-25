@@ -15,8 +15,7 @@ import { LocalSessionService } from './services/local-session.service';
  *     backend's SQLite store and establishes the app's own session.
  *   - CAS:   `auth.login()` redirects to {CAS_BASE}/sso/login.
  *
- * Logout is session-aware: a local session is cleared in place, while a CAS
- * session bounces through the CAS server's logout endpoint.
+ * Logout ends the session of this app. The session at One System stays open.
  */
 @Component({
   selector: 'app-root',
@@ -54,8 +53,8 @@ export class AppComponent {
 
   /**
    * Logout that works for BOTH sign-in paths:
-   *   - local session  → clear it in place and return home (no CAS redirect).
-   *   - CAS session     → use the SDK's logout (bounces through CAS logout).
+   *   - local session  → clear it in place and return home.
+   *   - CAS session     → use the SDK's logout, which loads the home page.
    */
   signOut(): void {
     if (this.localSession.isLocalSession()) {

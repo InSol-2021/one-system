@@ -8,9 +8,6 @@
     <title>@yield('title', 'Documentation') — One System</title>
     <meta name="description" content="@yield('description', 'Documentation for the One System single sign-on authentication platform')">
 
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=ibm-plex-sans:400,500,600,700|ibm-plex-mono:400,500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     <style>
@@ -157,7 +154,7 @@
 </head>
 <body class="bg-[var(--color-canvas)] text-[var(--color-ink)]">
     <!-- Mobile menu button -->
-    <button type="button" class="mobile-menu-btn" onclick="toggleMobileSidebar()" aria-label="Toggle navigation">
+    <button type="button" class="mobile-menu-btn" aria-label="Toggle navigation">
         <i class="fas fa-bars"></i>
     </button>
 
@@ -297,17 +294,9 @@
         <!-- Resources -->
         <div class="sidebar-section">
             <div class="sidebar-title">Resources</div>
-            <a href="{{ route('docs.webhooks') }}" class="sidebar-link {{ request()->routeIs('docs.webhooks') ? 'active' : '' }}">
-                <i class="fas fa-bolt sidebar-icon"></i>
-                Webhooks
-            </a>
             <a href="{{ route('docs.changelog') }}" class="sidebar-link {{ request()->routeIs('docs.changelog') ? 'active' : '' }}">
                 <i class="fas fa-clock-rotate-left sidebar-icon"></i>
                 Changelog
-            </a>
-            <a href="{{ route('downloads.laravel-package') }}" class="sidebar-link">
-                <i class="fas fa-download sidebar-icon"></i>
-                Download packages
             </a>
             <a href="{{ url('/') }}" class="sidebar-link">
                 <i class="fas fa-arrow-left sidebar-icon"></i>
@@ -319,7 +308,7 @@
     <!-- Main content -->
     <main class="docs-content">
         <!-- Mobile overlay -->
-        <div class="md:hidden fixed inset-0 bg-[var(--color-ink)]/40 z-20 hidden" id="mobile-overlay" onclick="toggleMobileSidebar()"></div>
+        <div class="md:hidden fixed inset-0 bg-[var(--color-ink)]/40 z-20 hidden" id="mobile-overlay"></div>
 
         <!-- Page header (if needed) -->
         @hasSection('page-header')
@@ -369,7 +358,7 @@
         </footer>
     </main>
 
-    <script>
+    <script nonce="{{ Vite::cspNonce() }}">
         function toggleMobileSidebar() {
             const sidebar = document.getElementById('docs-sidebar');
             const overlay = document.getElementById('mobile-overlay');
@@ -377,6 +366,8 @@
             sidebar.classList.toggle('mobile-open');
             overlay.classList.toggle('hidden');
         }
+
+        document.querySelector('.mobile-menu-btn').addEventListener('click', toggleMobileSidebar);
 
         // Close mobile sidebar when clicking outside of it
         document.addEventListener('click', function (event) {

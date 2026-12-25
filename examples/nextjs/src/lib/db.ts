@@ -144,6 +144,10 @@ export function findUserByUsername(username: string): UserRow | null {
   return row ?? null;
 }
 
+// For unknown names, so that their check takes as long as any other. Otherwise the
+// reply time tells who has an account.
+const NOBODYS_HASH = hashPassword(randomBytes(16).toString('hex'));
+
 /**
  * Validate a username + password pair against the local store.
  * @returns the matching {@link UserRow} on success, or `null` on failure.
@@ -154,6 +158,6 @@ export function validateLocalCredentials(
 ): UserRow | null {
   if (!username || !password) return null;
   const user = findUserByUsername(username);
-  if (!user) return null;
-  return verifyPassword(password, user.password_hash) ? user : null;
+  const matches = verifyPassword(password, user?.password_hash ?? NOBODYS_HASH);
+  return matches ? user : null;
 }

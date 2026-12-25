@@ -6,14 +6,13 @@ use App\Models\ClientSystem;
 use Illuminate\Database\Seeder;
 
 /**
- * Registers the ten example applications under examples/ as CAS client systems
- * so the unified single-server demo works out of the box.
+ * Registers the example applications under examples/ as client systems.
  *
- * DEMO ONLY: the default client secrets below are well-known placeholders. The
- * same plaintext values are passed to each sample via examples/docker-compose.yml
- * (env CAS_CLIENT_SECRET); the CAS server stores them HASHED (ClientSystem mutator)
- * and verifies with hash_equals/Hash::check. For any real deployment, override the
- * *_CAS_SECRET env vars (and the matching sample env) with strong, unique values.
+ * Each one needs its client secret in the environment, for example
+ * NODEJS_CAS_SECRET, and the same value in examples/.env. Without it the
+ * example is skipped. Only on a developer's computer the publicly known default
+ * secrets are used instead. An example that is already registered stays as it
+ * is: change it in the admin panel.
  *
  * Run on its own:  php artisan db:seed --class=Database\\Seeders\\SampleClientsSeeder
  */
@@ -40,39 +39,51 @@ class SampleClientsSeeder extends Seeder
             ['rust',       'Rust Sample',       9111, '/cas/callback'],
         ];
 
+        $registered = 0;
+
         foreach ($samples as [$key, $name, $port, $path]) {
             $clientId = "{$key}-sample";
+
+            if (ClientSystem::where('client_id', $clientId)->exists()) {
+                continue;
+            }
+
             $secretEnv = strtoupper($key) . '_CAS_SECRET';
-            $secret = env($secretEnv, "demo-secret-{$key}");
+            $default = "demo-secret-{$key}";
+            $isLocal = app()->environment('local', 'development');
+            $secret = env($secretEnv);
+
+            if (! $isLocal && (blank($secret) || $secret === $default)) {
+                $this->command->warn("Skipped {$name}: set {$secretEnv} to a secret of its own.");
+
+                continue;
+            }
+
             // Most samples expose the credential-validation endpoint at /login;
             // Next.js (app router) exposes it at /api/login.
             $loginPath = $key === 'nextjs' ? '/api/login' : '/login';
 
-            ClientSystem::updateOrCreate(
-                ['client_id' => $clientId],
-                [
-                    'name' => $name,
-                    'description' => "One System CAS example application ({$key}).",
-                    'callback_url' => "{$host}:{$port}{$path}",
-                    // Stored hashed at rest by the ClientSystem mutator.
-                    'client_secret' => $secret,
-                    'allowed_scopes' => ['read', 'profile'],
-                    'is_active' => true,
-                    'credentials_viewed' => true,
-                    'server_config' => [
-                        'domain' => "{$host}:{$port}",
-                        // Reachable from the CAS container over the shared docker network
-                        // (the public host IP is not routable from containers here). Used by
-                        // ClientCredentialValidator for the "Connect system" password check.
-                        'validation_url' => "http://os-sample-{$key}:{$port}",
-                        'login_path' => $loginPath,
-                        'signature_validation_enabled' => false,
-                    ],
-                ]
-            );
+            ClientSystem::create([
+                'client_id' => $clientId,
+                'client_secret' => $secret ?: $default,
+                'is_active' => true,
+                'name' => $name,
+                'description' => "One System CAS example application ({$key}).",
+                'callback_url' => "{$host}:{$port}{$path}",
+                'allowed_scopes' => ['read', 'profile'],
+                'credentials_viewed' => true,
+                'server_config' => [
+                    // Reachable from the CAS container over the shared docker network
+                    // (the public host IP is not routable from containers here). Used by
+                    // ClientCredentialValidator for the "Connect system" password check.
+                    'validation_url' => "http://os-sample-{$key}:{$port}",
+                    'login_path' => $loginPath,
+                ],
+            ]);
+
+            $registered++;
         }
 
-        $this->command->info('✅ Registered ' . count($samples) . ' example client systems (ports 9101-9111).');
-        $this->command->warn('⚠  Demo secrets are placeholders — override *_CAS_SECRET for real deployments.');
+        $this->command->info("Registered {$registered} example client systems (ports 9101-9111).");
     }
 }

@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
-import { useCasAuth } from '../hooks/useCasAuth';
+import { useCasAuth } from '../hooks/useCasAuth.js';
 
 /**
  * Props for the {@link CasLoginButton} component.
@@ -7,8 +7,8 @@ import { useCasAuth } from '../hooks/useCasAuth';
 export interface CasLoginButtonProps
   extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onClick'> {
   /**
-   * URL to return to after CAS authentication.
-   * If omitted, the current page URL is used.
+   * Address of your app to open after CAS authentication. If omitted, it is the
+   * current page. Your callback page gets it from `consumeReturnUrl()`.
    */
   returnUrl?: string;
 

@@ -36,8 +36,8 @@ class LoginRequest extends FormRequest
 
     /**
      * Verify reCAPTCHA for browser sign-ins before any credential check.
-     * API/JSON clients cannot produce a browser token and are protected by
-     * the rate-limit and lockout middleware instead.
+     * API/JSON clients cannot produce a browser token. For them, only the limits
+     * in SignInLimits stop guessing.
      */
     public function after(): array
     {

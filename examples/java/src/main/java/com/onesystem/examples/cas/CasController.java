@@ -2,6 +2,8 @@ package com.onesystem.examples.cas;
 
 import com.cassystem.client.CasClient;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -50,9 +52,11 @@ public class CasController {
                 "<p>You are signed in via " + how + ".</p>" +
                 "<pre>" + escape(prettyUser(user)) + "</pre>" +
                 "<p>" +
-                "  <a class=\"btn login\" href=\"/profile\">View protected /profile</a>&nbsp;" +
-                "  <a class=\"btn logout\" href=\"/logout\">Logout</a>" +
-                "</p>");
+                "  <a class=\"btn login\" href=\"/profile\">View protected /profile</a>" +
+                "</p>" +
+                "<form method=\"post\" action=\"/logout\">" +
+                "  <button class=\"btn logout\" type=\"submit\">Logout</button>" +
+                "</form>");
     }
 
     // ------------------------------------------------------------------
@@ -95,7 +99,9 @@ public class CasController {
 
         // Success: create our own session. We do NOT keep the JWT around for auth.
         // We store under "cas_user" so the package's CasAuthFilter sees the session.
-        request.getSession(true).setAttribute(SESSION_USER_KEY, user);
+        HttpSession session = request.getSession(true);
+        request.changeSessionId(); // an id from before the login must not work after it
+        session.setAttribute(SESSION_USER_KEY, user);
         response.sendRedirect("/");
         return null;
     }
@@ -105,9 +111,9 @@ public class CasController {
     // CasConfiguration). If there is no session the filter redirects to /login.
     // ------------------------------------------------------------------
     @GetMapping(value = "/profile", produces = "text/html")
-    public String profile(HttpServletRequest request) {
-        // Reaching here means the filter already validated the session.
-        Map<String, Object> user = currentUser(request);
+    public String profile(@RequestAttribute(SESSION_USER_KEY) Map<String, Object> user) {
+        // The filter puts the user on the request, whether it came from the
+        // session or from an "Authorization: Bearer" header.
         return page(
                 "<h1>Protected profile</h1>" +
                 "<p>This route is guarded by the package's <code>CasAuthFilter</code>.</p>" +
@@ -116,16 +122,13 @@ public class CasController {
     }
 
     // ------------------------------------------------------------------
-    // (d) Logout. Clear our own session and (best-effort) notify the CAS server.
+    // (d) Logout. Clears our own session. The one at the CAS server stays: only the
+    //     browser can end it, at {CAS_PUBLIC_URL}/auth/logout.
+    //     POST only: a GET could be triggered by any link or image on another site.
     // ------------------------------------------------------------------
-    @GetMapping("/logout")
+    @PostMapping("/logout")
     public void logout(javax.servlet.http.HttpServletResponse response,
                        HttpServletRequest request) throws java.io.IOException {
-        try {
-            cas.logout(null); // optional: tells the CAS server about the logout
-        } catch (Exception ignored) {
-            /* logout is best-effort; ignore failures */
-        }
         HttpSession session = request.getSession(false);
         if (session != null) {
             session.invalidate();
@@ -178,9 +181,9 @@ public class CasController {
                "<title>One System CAS - Java sample</title>" +
                "<style>" +
                "body{font-family:system-ui,sans-serif;max-width:640px;margin:64px auto;padding:0 16px;line-height:1.5}" +
-               "a.btn{display:inline-block;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600}" +
-               "a.login{background:#2563eb;color:#fff}" +
-               "a.logout{background:#ef4444;color:#fff}" +
+               ".btn{display:inline-block;padding:10px 18px;border:0;border-radius:8px;text-decoration:none;font:inherit;font-weight:600;cursor:pointer}" +
+               ".login{background:#2563eb;color:#fff}" +
+               ".logout{background:#ef4444;color:#fff}" +
                "pre{background:#f4f4f5;padding:16px;border-radius:8px;overflow:auto}" +
                ".err{color:#b91c1c}" +
                ".hint{color:#6b7280;font-size:.9rem}" +

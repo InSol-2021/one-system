@@ -19,7 +19,7 @@
  *     (a) GET  /cas/login -> trigger CAS SSO login (browser redirect)
  *     (b) GET  /callback  -> handle the callback, validate the single-use token
  *                            SERVER-TO-SERVER via the package, create our session
- *     (d) GET  /logout    -> clear our session (and tell the CAS server)
+ *     (d) POST /logout    -> clear our session, then tell the CAS server
  *
  *   Shared:
  *     (c) GET  /          -> show whether you are signed in (local OR CAS), who
@@ -33,6 +33,7 @@
 
 require('dotenv').config();
 
+const crypto = require('crypto');
 const express = require('express');
 const session = require('express-session');
 
@@ -41,6 +42,7 @@ const session = require('express-session');
 // accounts on first run. See db.js.
 // ---------------------------------------------------------------------------
 const { initDb } = require('./db');
+const { tooManyWrong, countWrong } = require('./guess-limit');
 
 // ---------------------------------------------------------------------------
 // Import the published package (declared as "@cas-system/node-cas-client": "^1.0.0"
@@ -81,11 +83,33 @@ app.use(express.json());
 // never touch it for auth again.
 app.use(
   session({
-    secret: process.env.SESSION_SECRET || 'change-me-in-production',
+    secret: sessionSecret(),
     resave: false,
     saveUninitialized: false,
+    cookie: { httpOnly: true, sameSite: 'lax', secure: 'auto' },
   })
 );
+
+// The secret proves that a session cookie comes from this app. A published value
+// proves nothing, so there is no default, and the two values that earlier
+// versions of this sample published do not count.
+function sessionSecret() {
+  const configured = process.env.SESSION_SECRET;
+  if (configured && !['change-me', 'change-me-in-production'].includes(configured)) {
+    return configured;
+  }
+  console.warn('SESSION_SECRET is not set: using a random one. Set it if you run several instances or use a session store.');
+  return crypto.randomBytes(32).toString('hex');
+}
+
+// Sign the user in under a NEW session id. Otherwise somebody who planted the
+// old id in the visitor's browser would share the signed-in session.
+function signIn(req, user, done) {
+  req.session.regenerate((err) => {
+    if (!err) req.session.user = user;
+    done(err);
+  });
+}
 
 // ---------------------------------------------------------------------------
 // (1) Render the local login form.
@@ -109,8 +133,10 @@ app.get('/login', (req, res) => {
 //   - Browser login: validate credentials; on success store the user in our
 //     OWN session and redirect home; on failure re-render the form with an
 //     error message.
+//
+//   After too many wrong passwords, both get a 429 for a while, see guess-limit.js.
 // ---------------------------------------------------------------------------
-app.post('/login', (req, res) => {
+app.post('/login', (req, res, next) => {
   const { username, password } = req.body || {};
 
   // Detect the CAS server's validation call: the presence of client_validation
@@ -119,7 +145,10 @@ app.post('/login', (req, res) => {
     Object.prototype.hasOwnProperty.call(req.body || {}, 'client_validation') ||
     (req.is('application/json') && !req.accepts('html'));
 
-  const user = users.verifyCredentials(username, password);
+  const blocked = tooManyWrong(username, req.ip);
+  const user = blocked ? null : users.verifyCredentials(username, password);
+  if (!user && !blocked) countWrong(username, req.ip);
+  const refused = blocked ? 429 : 401;
 
   if (isValidationCall) {
     // Contract with the CAS server's ClientCredentialValidator: do NOT create a
@@ -127,23 +156,20 @@ app.post('/login', (req, res) => {
     if (user) {
       return res.status(200).json({ success: true });
     }
-    return res.status(401).json({ success: false });
+    return res.status(refused).json({ success: false });
   }
 
   // Browser login flow.
   if (!user) {
-    return res
-      .status(401)
-      .send(renderLogin('Invalid username or password.', username));
+    const message = blocked
+      ? 'Too many wrong passwords. Please try again in 15 minutes.'
+      : 'Invalid username or password.';
+    return res.status(refused).send(renderLogin(message, username));
   }
 
   // Success: establish our OWN local session (same session used for SSO).
-  req.session.user = {
-    id: user.id,
-    username: user.username,
-    auth: 'local',
-  };
-  res.redirect('/');
+  const sessionUser = { id: user.id, username: user.username, auth: 'local' };
+  signIn(req, sessionUser, (err) => (err ? next(err) : res.redirect('/')));
 });
 
 // ---------------------------------------------------------------------------
@@ -167,7 +193,7 @@ app.get('/cas/login', (req, res) => {
 //     null on failure. The token is single-use, so we validate exactly once,
 //     then store the resulting user in our OWN session.
 // ---------------------------------------------------------------------------
-app.get('/callback', async (req, res) => {
+app.get('/callback', async (req, res, next) => {
   const { token } = req.query;
 
   if (!token) {
@@ -183,8 +209,8 @@ app.get('/callback', async (req, res) => {
 
   // Success: create our own session. We do NOT keep the JWT around for auth.
   // Tag the auth source so the home page can show "via CAS".
-  req.session.user = { ...user, auth: user.auth || 'cas' };
-  res.redirect('/');
+  const sessionUser = { ...user, auth: user.auth || 'cas' };
+  signIn(req, sessionUser, (err) => (err ? next(err) : res.redirect('/')));
 });
 
 // ---------------------------------------------------------------------------
@@ -209,16 +235,17 @@ app.get(
 );
 
 // ---------------------------------------------------------------------------
-// (d) Logout. Clear our own LOCAL session and (best-effort) notify the CAS
-//     server. Works for both local and CAS sessions.
+// (d) Logout. Clear our own LOCAL session first, then tell the CAS server. Works
+//     for both local and CAS sessions. The session at the CAS server goes on:
+//     only the browser can end it, at {CAS_PUBLIC_URL}/auth/logout. POST only: a
+//     GET route could be triggered by any link or image on another site.
 // ---------------------------------------------------------------------------
-app.get('/logout', async (req, res) => {
-  try {
-    await cas.logout(); // optional: tells the CAS server about the logout
-  } catch (_) {
-    /* logout is best-effort; ignore failures */
-  }
-  req.session.destroy(() => res.redirect('/'));
+app.post('/logout', (req, res, next) => {
+  req.session.destroy((err) => {
+    if (err) return next(err);
+    cas.logout(); // Nothing waits for this. It logs its errors itself.
+    res.redirect('/');
+  });
 });
 
 app.listen(PORT, () => {
@@ -238,7 +265,7 @@ function page(body) {
   a.btn,button.btn{display:inline-block;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600;border:0;font-size:1rem;cursor:pointer}
   a.login,button.login{background:#2563eb;color:#fff}
   a.cas{background:#0f766e;color:#fff}
-  a.logout{background:#ef4444;color:#fff}
+  button.logout{background:#ef4444;color:#fff}
   pre{background:#f4f4f5;padding:16px;border-radius:8px;overflow:auto}
   .err{color:#b91c1c}
   form.card{margin-top:8px}
@@ -283,11 +310,11 @@ function renderHome(user) {
     <h1>Welcome, ${escapeHtml(who)} <span class="badge">${escapeHtml(user.auth || 'cas')}</span></h1>
     <p>You are signed in via ${escapeHtml(via)}.</p>
     <pre>${escapeHtml(JSON.stringify(user, null, 2))}</pre>
-    <p>
+    <form method="post" action="/logout">
       <a class="btn login" href="/profile">View protected /profile</a>
       &nbsp;
-      <a class="btn logout" href="/logout">Logout</a>
-    </p>`);
+      <button class="btn logout" type="submit">Logout</button>
+    </form>`);
 }
 
 function renderProfile(user) {

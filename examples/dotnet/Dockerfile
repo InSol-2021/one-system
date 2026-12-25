@@ -13,7 +13,7 @@
 # ---------------------------------------------------------------------------
 
 # ---- Build stage ----
-FROM mcr.microsoft.com/dotnet/sdk:8.0-alpine AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-alpine AS build
 WORKDIR /src
 
 # Copy the sample (paths relative to the repo-root context).
@@ -24,7 +24,7 @@ RUN dotnet restore CasDemo.csproj
 RUN dotnet publish CasDemo.csproj -c Release -o /app /p:UseAppHost=false
 
 # ---- Runtime stage (small ASP.NET runtime, alpine) ----
-FROM mcr.microsoft.com/dotnet/aspnet:8.0-alpine AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
 WORKDIR /app
 COPY --from=build /app ./
 

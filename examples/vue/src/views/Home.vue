@@ -4,15 +4,12 @@
 //
 // "Signed in" here means either path: a local username/password session OR a
 // CAS SSO session (both populate the same reactive auth state).
-import { computed } from 'vue';
-import { CasProtectedView, useCasAuth } from '@cas-system/vue-cas-client';
+import { CasProtectedView, useCasAuth, useCasUser } from '@cas-system/vue-cas-client';
 
 const { user, login } = useCasAuth();
 
-// A local session is marked by the sentinel token written in Login.vue.
-const isLocalSession = computed(
-  () => sessionStorage.getItem('cas_token') === 'local-session',
-);
+// The server gives this role to the app's own accounts, see server/db.js.
+const isLocalSession = useCasUser().hasRole('local-user');
 </script>
 
 <template>

@@ -13,28 +13,29 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        // Only trust X-Forwarded-* from loopback / private (Docker, LAN)
-        // proxies by default. Trusting "*" while the app port is publicly
-        // reachable lets any client spoof its IP and bypass the IP whitelist,
-        // login throttling and lockout.
-        $middleware->trustProxies(at: env('TRUSTED_PROXIES', '127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16'));
+        // Trusted proxies are set in config/trustedproxy.php. Here, env() does
+        // not see the .env file yet.
 
-        $middleware->prepend(\App\Http\Middleware\ForceHttps::class);
+        // After TrustProxies: only then is a request known to have reached the
+        // TLS proxy by HTTPS. Before it, every page would redirect to itself.
+        $middleware->append(\App\Http\Middleware\ForceHttps::class);
+        $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+        $middleware->append(\App\Http\Middleware\RefuseInvalidText::class);
 
-        // Stateless API / SSO endpoints are authenticated by client credentials or
-        // tokens, not session cookies, so they must be exempt from web CSRF (these
-        // routes live in web.php and would otherwise inherit the web group's CSRF).
-        $middleware->validateCsrfTokens(except: [
-            'api/*',
-            'sso/*',
-        ]);
+        // Changing a password signs the user out on every other device, and
+        // every session ends some time after the sign-in.
+        $middleware->authenticateSessions();
+
+        // Scripts use the JSON endpoints without a CSRF token. Requests from
+        // the pages of other sites are recognised by their origin instead.
+        $middleware->validateCsrfTokens(except: ['api/*']);
+        $middleware->web(append: [\App\Http\Middleware\RefuseForeignOrigins::class]);
 
         $middleware->alias([
+            'auth.session' => \App\Http\Middleware\AuthenticateSession::class,
             'cas.auth' => \App\Http\Middleware\EnsureAuthenticated::class,
             'cas.admin' => \App\Http\Middleware\EnsureAdmin::class,
             'ip.whitelist' => IpWhitelistMiddleware::class,
-            'rate_limit_login' => \App\Http\Middleware\RateLimitLogin::class,
-            'account_lockout' => \App\Http\Middleware\AccountLockoutMiddleware::class,
         ]);
 
         $middleware->group('api.protected', [
@@ -42,15 +43,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        $exceptions->render(function (\Throwable $e, \Illuminate\Http\Request $request) {
-            if (! config('app.debug') && ($request->expectsJson() || $request->is('api/*'))) {
-                $status = $e instanceof \Symfony\Component\HttpKernel\Exception\HttpExceptionInterface
-                    ? $e->getStatusCode()
-                    : 500;
-
-                return response()->json(['message' => 'Server Error.'], $status);
-            }
-
-            return null;
-        });
+        // Laravel gives each error its status, and hides the message of
+        // unexpected ones unless APP_DEBUG is on.
+        $exceptions->shouldRenderJsonWhen(
+            fn (\Illuminate\Http\Request $request) => $request->is('api/*') || $request->expectsJson()
+        );
     })->create();

@@ -92,24 +92,41 @@ pip install cas-system-client[flask]</code></pre>
         <pre><code><span style="{{ $kw }}">import</span> os
 <span style="{{ $kw }}">from</span> cas_client <span style="{{ $kw }}">import</span> CasClient
 
-<span style="{{ $com }}"># Single shared client instance, read in middleware and views</span>
-CAS_CLIENT = CasClient(
+CAS_CLIENT = <span style="{{ $fn }}">CasClient</span>(
     server_url=os.environ[<span style="{{ $str }}">'CAS_SERVER_URL'</span>],
     client_id=os.environ[<span style="{{ $str }}">'CAS_CLIENT_ID'</span>],
     client_secret=os.environ[<span style="{{ $str }}">'CAS_CLIENT_SECRET'</span>],
     callback_url=os.environ[<span style="{{ $str }}">'CAS_CALLBACK_URL'</span>],
-    verify_ssl=<span style="{{ $kw }}">True</span>,            <span style="{{ $com }}"># keep True in production</span>
 )
-
-<span style="{{ $com }}"># Paths that require an authenticated CAS session</span>
 CAS_PROTECTED_PATHS = [<span style="{{ $str }}">'/dashboard'</span>, <span style="{{ $str }}">'/admin'</span>]
 CAS_LOGIN_URL = <span style="{{ $str }}">'/auth/login'</span>
 
 MIDDLEWARE = [
-    <span style="{{ $com }}"># ...</span>
+    ...
     <span style="{{ $str }}">'django.contrib.sessions.middleware.SessionMiddleware'</span>,
-    <span style="{{ $str }}">'cas_client.middleware.DjangoCasMiddleware'</span>,
+    <span style="{{ $str }}">'cas_client.middleware.DjangoCasMiddleware'</span>,  <span style="{{ $com }}"># after SessionMiddleware</span>
 ]</code></pre>
+    </div>
+    <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mt-4">
+        The middleware protects every address that begins with one of the <code class="os-code-inline">CAS_PROTECTED_PATHS</code>. If your application runs
+        under a prefix such as <code class="os-code-inline">/app</code>, you can write the paths with or without it. The login address needs it:
+        <code class="os-code-inline">CAS_LOGIN_URL = '/app/auth/login'</code>.
+    </p>
+    <div class="os-alert mt-4">
+        <i class="fas fa-circle-info text-[var(--color-accent)] mt-0.5"></i>
+        <div>
+            For <code class="os-code-inline">server_url</code>, use the address that answers directly, usually the one with <code class="os-code-inline">https://</code>. The client does
+            not follow redirects, because they would hand token and client secret to another server. If there is one, the
+            sign-in fails, and the log names the server it leads to.
+        </div>
+    </div>
+    <div class="os-alert mt-4">
+        <i class="fas fa-circle-info text-[var(--color-accent)] mt-0.5"></i>
+        <div>
+            Certificates are checked. If your CAS server uses a private certificate authority, give <code class="os-code-inline">CasClient</code> the path of
+            its certificate file: <code class="os-code-inline">verify_ssl='/etc/ssl/my-ca.pem'</code>. With <code class="os-code-inline">verify_ssl=False</code> nothing is checked, so
+            another server could receive the client secret.
+        </div>
     </div>
 </section>
 
@@ -128,30 +145,38 @@ MIDDLEWARE = [
         callback URL as <code class="os-code-inline">?token={JWT}</code>; you exchange it for the user and create the Django session.
     </p>
     <div class="os-codeblock mb-6">
-        <div class="os-codeblock-head"><span>views.py — SSO entry &amp; callback</span></div>
+        <div class="os-codeblock-head"><span>views.py</span></div>
         <pre><code><span style="{{ $kw }}">from</span> django.conf <span style="{{ $kw }}">import</span> settings
+<span style="{{ $kw }}">from</span> django.http <span style="{{ $kw }}">import</span> HttpResponse
 <span style="{{ $kw }}">from</span> django.shortcuts <span style="{{ $kw }}">import</span> redirect
-<span style="{{ $kw }}">from</span> django.http <span style="{{ $kw }}">import</span> HttpResponseBadRequest
+<span style="{{ $kw }}">from</span> django.views.decorators.http <span style="{{ $kw }}">import</span> require_POST
+
+<span style="{{ $com }}"># The One System ids of your administrators. Read them from your own database.</span>
+ADMINISTRATORS = {<span style="{{ $num }}">7</span>, <span style="{{ $num }}">12</span>}
 
 
 <span style="{{ $kw }}">def</span> <span style="{{ $fn }}">login</span>(request):
-    <span style="{{ $com }}"># Send the browser to the CAS server; it redirects back to the</span>
-    <span style="{{ $com }}"># client's registered callback_url with ?token=&lt;JWT&gt; appended.</span>
-    <span style="{{ $kw }}">return</span> redirect(settings.CAS_CLIENT.get_login_url())
+    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">redirect</span>(settings.CAS_CLIENT.<span style="{{ $fn }}">get_login_url</span>())
 
 
 <span style="{{ $kw }}">def</span> <span style="{{ $fn }}">callback</span>(request):
-    token = request.GET.get(<span style="{{ $str }}">'token'</span>)
-    <span style="{{ $kw }}">if</span> <span style="{{ $kw }}">not</span> token:
-        <span style="{{ $kw }}">return</span> HttpResponseBadRequest(<span style="{{ $str }}">'Missing token'</span>)
+    <span style="{{ $com }}"># A token works once: store the user, not the token.</span>
+    user = settings.CAS_CLIENT.<span style="{{ $fn }}">validate_token</span>(request.GET.<span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'token'</span>, <span style="{{ $str }}">''</span>))
+    <span style="{{ $kw }}">if not</span> user:
+        <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">HttpResponse</span>(<span style="{{ $str }}">'Sign-in failed'</span>, status=<span style="{{ $num }}">401</span>)
+    <span style="{{ $kw }}">if</span> user[<span style="{{ $str }}">'id'</span>] <span style="{{ $kw }}">in</span> ADMINISTRATORS:
+        user[<span style="{{ $str }}">'roles'</span>] = [<span style="{{ $str }}">'admin'</span>]
 
-    <span style="{{ $com }}"># Single-use: validates server-to-server, returns the user dict.</span>
-    user = settings.CAS_CLIENT.validate_token(token)
-    <span style="{{ $kw }}">if</span> <span style="{{ $kw }}">not</span> user:
-        <span style="{{ $kw }}">return</span> HttpResponseBadRequest(<span style="{{ $str }}">'Invalid or expired token'</span>)
-
+    <span style="{{ $com }}"># A new session id: one planted in the browser before the sign-in must not work after it.</span>
+    request.session.<span style="{{ $fn }}">cycle_key</span>()
     request.session[<span style="{{ $str }}">'cas_user'</span>] = user
-    <span style="{{ $kw }}">return</span> redirect(<span style="{{ $str }}">'/dashboard'</span>)</code></pre>
+    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">redirect</span>(<span style="{{ $str }}">'/dashboard'</span>)
+
+
+<span style="{{ $fn }}">@require_POST</span>
+<span style="{{ $kw }}">def</span> <span style="{{ $fn }}">logout</span>(request):
+    request.session.<span style="{{ $fn }}">flush</span>()
+    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">redirect</span>(<span style="{{ $str }}">'/'</span>)</code></pre>
     </div>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>urls.py</span></div>
@@ -159,8 +184,11 @@ MIDDLEWARE = [
 <span style="{{ $kw }}">from</span> . <span style="{{ $kw }}">import</span> views
 
 urlpatterns = [
-    path(<span style="{{ $str }}">'auth/login'</span>, views.login),
-    path(<span style="{{ $str }}">'cas/callback'</span>, views.callback),   <span style="{{ $com }}"># matches CAS_CALLBACK_URL</span>
+    <span style="{{ $fn }}">path</span>(<span style="{{ $str }}">'auth/login'</span>, views.login),
+    <span style="{{ $fn }}">path</span>(<span style="{{ $str }}">'cas/callback'</span>, views.callback),  <span style="{{ $com }}"># the callback address that you registered at One System</span>
+    <span style="{{ $fn }}">path</span>(<span style="{{ $str }}">'auth/logout'</span>, views.logout),
+    <span style="{{ $fn }}">path</span>(<span style="{{ $str }}">'dashboard'</span>, views.dashboard),
+    <span style="{{ $fn }}">path</span>(<span style="{{ $str }}">'admin'</span>, views.admin_panel),
 ]</code></pre>
     </div>
 </section>
@@ -169,34 +197,47 @@ urlpatterns = [
 <section id="views" class="mb-12">
     <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-3">4. Protecting views</h2>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
-        Any view under a protected path can read <code class="os-code-inline">request.cas_user</code>. For role checks, wrap the view
-        with <code class="os-code-inline">django_role_required</code> — it returns <code class="os-code-inline">403</code> when the
-        user lacks every listed role.
+        Any view under a protected path can read <code class="os-code-inline">request.cas_user</code>, a dict with <code class="os-code-inline">id</code>, <code class="os-code-inline">username</code> and
+        <code class="os-code-inline">email</code>, and for a linked account <code class="os-code-inline">is_linked</code>. For role checks, wrap the view with
+        <code class="os-code-inline">django_role_required</code>. It answers <code class="os-code-inline">403</code> if the user has none of the listed roles.
     </p>
-    <div class="os-codeblock mb-6">
-        <div class="os-codeblock-head"><span>views.py</span></div>
+    <div class="os-codeblock">
+        <div class="os-codeblock-head"><span>views.py (continued)</span></div>
         <pre><code><span style="{{ $kw }}">from</span> django.http <span style="{{ $kw }}">import</span> JsonResponse
 <span style="{{ $kw }}">from</span> cas_client.middleware <span style="{{ $kw }}">import</span> django_role_required
 
 
 <span style="{{ $kw }}">def</span> <span style="{{ $fn }}">dashboard</span>(request):
-    <span style="{{ $kw }}">return</span> JsonResponse({<span style="{{ $str }}">'user'</span>: request.cas_user})
+    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">JsonResponse</span>({<span style="{{ $str }}">'user'</span>: request.cas_user})
 
 
-<span style="{{ $fn }}">@django_role_required</span>(<span style="{{ $str }}">'admin'</span>, <span style="{{ $str }}">'manager'</span>)
+<span style="{{ $fn }}">@django_role_required</span>(<span style="{{ $str }}">'admin'</span>)
 <span style="{{ $kw }}">def</span> <span style="{{ $fn }}">admin_panel</span>(request):
-    user = request.cas_user
-    <span style="{{ $kw }}">return</span> JsonResponse({<span style="{{ $str }}">'username'</span>: user[<span style="{{ $str }}">'username'</span>]})</code></pre>
+    <span style="{{ $kw }}">return</span> <span style="{{ $fn }}">JsonResponse</span>({<span style="{{ $str }}">'administrator'</span>: request.cas_user[<span style="{{ $str }}">'username'</span>]})</code></pre>
     </div>
-    <div class="os-alert os-alert-success">
-        <i class="fas fa-check-circle mt-0.5"></i>
-        <div>
-            <strong>Done.</strong> Protected views read the authenticated user from
-            <code class="os-code-inline">request.cas_user</code> — a dict containing <code class="os-code-inline">id</code>,
-            <code class="os-code-inline">username</code>, and <code class="os-code-inline">email</code> (plus
-            <code class="os-code-inline">roles</code> when the CAS server returns them).
-        </div>
-    </div>
+    <ul class="text-sm text-[var(--color-ink-2)] leading-relaxed space-y-2 list-disc pl-5 mt-6">
+        <li>
+            <strong>Roles.</strong> One System does not send roles. Role checks refuse everybody unless your application adds a
+            role to the user itself, as the callback above does. A user who signs in with a <code class="os-code-inline">Bearer</code> token gets no role, so
+            a role check answers <code class="os-code-inline">403</code>.
+        </li>
+        <li>
+            <strong>Linked accounts.</strong> People can connect their One System account with an account they already have in
+            your application. One System then sends the name of that account in both <code class="os-code-inline">username</code> and <code class="os-code-inline">email</code>, together
+            with <code class="os-code-inline">is_linked: true</code>. So <code class="os-code-inline">email</code> is not always an address. Look for an existing account of your own by
+            name only if <code class="os-code-inline">is_linked</code> is <code class="os-code-inline">True</code>; otherwise recognise people by <code class="os-code-inline">id</code>, which never changes.
+        </li>
+        <li>
+            <strong>The requested page.</strong> One System always returns to the callback address that you registered. The
+            middleware adds the path that somebody asked for to your login address, as <code class="os-code-inline">return_url</code>. To go back there, keep
+            it in the session when <code class="os-code-inline">/auth/login</code> is called, and use it at the end of the callback. Accept only a path that
+            starts with <code class="os-code-inline">/</code> and a letter or digit, because anybody can write another address there.
+        </li>
+        <li>
+            <strong>Signing out</strong> of your application does not end the session at One System. To end that too, send the
+            browser to <code class="os-code-inline">{CAS URL}/auth/logout</code>, where the person confirms it.
+        </li>
+    </ul>
 </section>
 
 {{-- 5. Flask & manual --}}
@@ -208,51 +249,106 @@ urlpatterns = [
         <code class="os-code-inline">flask.g.cas_user</code>.
     </p>
     <div class="os-codeblock mb-6">
-        <div class="os-codeblock-head"><span>app.py — Flask</span></div>
-        <pre><code><span style="{{ $kw }}">import</span> flask
+        <div class="os-codeblock-head"><span>app.py (Flask)</span></div>
+        <pre><code><span style="{{ $kw }}">import</span> os
+<span style="{{ $kw }}">from</span> datetime <span style="{{ $kw }}">import</span> timedelta
+
+<span style="{{ $kw }}">import</span> flask
 <span style="{{ $kw }}">from</span> cas_client <span style="{{ $kw }}">import</span> CasClient
 <span style="{{ $kw }}">from</span> cas_client.middleware <span style="{{ $kw }}">import</span> flask_cas_required, flask_role_required
 
-cas = CasClient(
-    server_url=<span style="{{ $str }}">'https://your-cas-server.com'</span>,
-    client_id=<span style="{{ $str }}">'your_client_id'</span>,
-    client_secret=<span style="{{ $str }}">'your_client_secret'</span>,
+app = flask.<span style="{{ $fn }}">Flask</span>(__name__)
+app.secret_key = os.environ[<span style="{{ $str }}">'FLASK_SECRET_KEY'</span>]
+<span style="{{ $com }}"># How long a session cookie works. The reason is in the text below.</span>
+app.config[<span style="{{ $str }}">'PERMANENT_SESSION_LIFETIME'</span>] = <span style="{{ $fn }}">timedelta</span>(hours=<span style="{{ $num }}">8</span>)
+
+cas = <span style="{{ $fn }}">CasClient</span>(
+    server_url=os.environ[<span style="{{ $str }}">'CAS_SERVER_URL'</span>],
+    client_id=os.environ[<span style="{{ $str }}">'CAS_CLIENT_ID'</span>],
+    client_secret=os.environ[<span style="{{ $str }}">'CAS_CLIENT_SECRET'</span>],
 )
 
+<span style="{{ $com }}"># The One System ids of your administrators. Read them from your own database.</span>
+ADMINISTRATORS = {<span style="{{ $num }}">7</span>, <span style="{{ $num }}">12</span>}
 
-<span style="{{ $fn }}">@app.route</span>(<span style="{{ $str }}">'/dashboard'</span>)
+
+<span style="{{ $com }}"># People who are not signed in are sent here. app.config['CAS_LOGIN_URL'] can name another address.</span>
+<span style="{{ $fn }}">@app.get</span>(<span style="{{ $str }}">'/auth/login'</span>)
+<span style="{{ $kw }}">def</span> <span style="{{ $fn }}">login</span>():
+    <span style="{{ $kw }}">return</span> flask.<span style="{{ $fn }}">redirect</span>(cas.<span style="{{ $fn }}">get_login_url</span>())
+
+
+<span style="{{ $com }}"># The callback address that you registered at One System</span>
+<span style="{{ $fn }}">@app.get</span>(<span style="{{ $str }}">'/cas/callback'</span>)
+<span style="{{ $kw }}">def</span> <span style="{{ $fn }}">callback</span>():
+    <span style="{{ $com }}"># A token works once: store the user, not the token.</span>
+    user = cas.<span style="{{ $fn }}">validate_token</span>(flask.request.args.<span style="{{ $fn }}">get</span>(<span style="{{ $str }}">'token'</span>, <span style="{{ $str }}">''</span>))
+    <span style="{{ $kw }}">if not</span> user:
+        <span style="{{ $kw }}">return</span> <span style="{{ $str }}">'Sign-in failed'</span>, <span style="{{ $num }}">401</span>
+    <span style="{{ $kw }}">if</span> user[<span style="{{ $str }}">'id'</span>] <span style="{{ $kw }}">in</span> ADMINISTRATORS:
+        user[<span style="{{ $str }}">'roles'</span>] = [<span style="{{ $str }}">'admin'</span>]
+
+    <span style="{{ $com }}"># Nothing planted in the session before the sign-in may survive it.</span>
+    flask.session.<span style="{{ $fn }}">clear</span>()
+    flask.session[<span style="{{ $str }}">'cas_user'</span>] = user
+    <span style="{{ $com }}"># Only with Flask-Session: give the session a new id, too.</span>
+    <span style="{{ $com }}"># app.session_interface.regenerate(flask.session)</span>
+    <span style="{{ $kw }}">return</span> flask.<span style="{{ $fn }}">redirect</span>(<span style="{{ $str }}">'/dashboard'</span>)
+
+
+<span style="{{ $fn }}">@app.post</span>(<span style="{{ $str }}">'/auth/logout'</span>)
+<span style="{{ $kw }}">def</span> <span style="{{ $fn }}">logout</span>():
+    flask.session.<span style="{{ $fn }}">clear</span>()
+    <span style="{{ $kw }}">return</span> flask.<span style="{{ $fn }}">redirect</span>(<span style="{{ $str }}">'/'</span>)
+
+
+<span style="{{ $fn }}">@app.get</span>(<span style="{{ $str }}">'/dashboard'</span>)
 <span style="{{ $fn }}">@flask_cas_required</span>(cas)
 <span style="{{ $kw }}">def</span> <span style="{{ $fn }}">dashboard</span>():
-    user = flask.g.cas_user
-    <span style="{{ $kw }}">return</span> <span style="{{ $str }}">f'Hello {user["username"]}'</span>
+    <span style="{{ $kw }}">return</span> flask.<span style="{{ $fn }}">jsonify</span>(user=flask.g.cas_user)
 
 
-<span style="{{ $fn }}">@app.route</span>(<span style="{{ $str }}">'/admin'</span>)
+<span style="{{ $fn }}">@app.get</span>(<span style="{{ $str }}">'/admin'</span>)
 <span style="{{ $fn }}">@flask_cas_required</span>(cas)
 <span style="{{ $fn }}">@flask_role_required</span>(cas, <span style="{{ $str }}">'admin'</span>)
 <span style="{{ $kw }}">def</span> <span style="{{ $fn }}">admin</span>():
     <span style="{{ $kw }}">return</span> <span style="{{ $str }}">'Admin area'</span></code></pre>
     </div>
+    <ul class="text-sm text-[var(--color-ink-2)] leading-relaxed space-y-2 list-disc pl-5 mb-8">
+        <li>
+            <strong>A copy of the cookie.</strong> Flask keeps the session in a signed cookie, not on your server. Signing out
+            deletes the cookie in the browser, but a copy of it still works: for 31 days, unless you set
+            <code class="os-code-inline">PERMANENT_SESSION_LIFETIME</code> to a shorter time as above. After that time, people sign in again. To end a session
+            at once, keep sessions on your server, for example with Flask-Session.
+        </li>
+        <li>
+            <strong>Sessions on your server.</strong> The cookie then holds only a session id, and
+            <code class="os-code-inline">flask.session.clear()</code> does not change it. Somebody who planted an id in the browser before the sign-in would
+            share the session after it. Flask-Session 0.7 and newer can give the session a new id: use the line with
+            <code class="os-code-inline">regenerate</code> in the callback above.
+        </li>
+        <li>
+            Roles, linked accounts, the requested page and signing out work as described for Django. Read the requested page
+            before <code class="os-code-inline">flask.session.clear()</code>.
+        </li>
+    </ul>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
         For service-to-service flows you can drive the client directly. <code class="os-code-inline">generate_sso_token</code> calls the
         IP-whitelisted <code class="os-code-inline">/api/sso/token</code> endpoint and returns a dict with
         <code class="os-code-inline">token</code> and <code class="os-code-inline">redirect_url</code>.
     </p>
     <div class="os-codeblock">
-        <div class="os-codeblock-head"><span>Manual authentication</span></div>
+        <div class="os-codeblock-head"><span>Other calls</span></div>
         <pre><code><span style="{{ $com }}"># Issue a token for a known user (service-to-service)</span>
-result = cas.generate_sso_token(<span style="{{ $str }}">'john_doe'</span>)
+result = cas.<span style="{{ $fn }}">generate_sso_token</span>(<span style="{{ $str }}">'john_doe'</span>)
 redirect_url = result[<span style="{{ $str }}">'redirect_url'</span>]
 
 <span style="{{ $com }}"># Validate a token (single-use)</span>
-user = cas.validate_token(token)
+user = cas.<span style="{{ $fn }}">validate_token</span>(token)
 
-<span style="{{ $com }}"># Role checks against the user dict</span>
-<span style="{{ $kw }}">if</span> cas.user_has_role(user, <span style="{{ $str }}">'admin'</span>):
-    ...
-
-<span style="{{ $com }}"># Invalidate the cached token and end the CAS session</span>
-cas.logout(token)</code></pre>
+<span style="{{ $com }}"># Check a role that your application added to the user</span>
+<span style="{{ $kw }}">if</span> user <span style="{{ $kw }}">and</span> cas.<span style="{{ $fn }}">user_has_role</span>(user, <span style="{{ $str }}">'admin'</span>):
+    ...</code></pre>
     </div>
 </section>
 
@@ -262,7 +358,7 @@ cas.logout(token)</code></pre>
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">
         Methods exposed by <code class="os-code-inline">cas_client.CasClient</code>.
     </p>
-    <div class="os-card overflow-hidden">
+    <div class="os-card overflow-x-auto">
         <table class="w-full text-sm">
             <thead>
                 <tr class="border-b border-[var(--color-line)] bg-[var(--color-surface-2)]">
@@ -272,8 +368,8 @@ cas.logout(token)</code></pre>
             </thead>
             <tbody class="text-[var(--color-muted)]">
                 <tr class="border-b border-[var(--color-line)]">
-                    <td class="px-4 py-2.5"><code class="os-code-inline">get_login_url(return_url=None)</code></td>
-                    <td class="px-4 py-2.5">Build the CAS SSO login URL for the browser redirect.</td>
+                    <td class="px-4 py-2.5"><code class="os-code-inline">get_login_url()</code></td>
+                    <td class="px-4 py-2.5">The address that starts a sign-in. <code class="os-code-inline">get_login_url(return_url)</code> gives the same: the argument is not sent.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">generate_sso_token(username)</code></td>
@@ -281,23 +377,23 @@ cas.logout(token)</code></pre>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">validate_token(token)</code></td>
-                    <td class="px-4 py-2.5">Validate a single-use token; returns the user dict or <code class="os-code-inline">None</code>.</td>
+                    <td class="px-4 py-2.5">Validate a single-use token. Returns the user as a dict with at least <code class="os-code-inline">id</code> and <code class="os-code-inline">username</code>, or <code class="os-code-inline">None</code>.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">get_user_from_token(token)</code></td>
-                    <td class="px-4 py-2.5">Read a previously validated user from the in-memory cache.</td>
+                    <td class="px-4 py-2.5">Read a validated user from the optional in-memory cache; <code class="os-code-inline">None</code> unless <code class="os-code-inline">token_cache_ttl</code> is set.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">logout(token=None)</code></td>
-                    <td class="px-4 py-2.5">Clear the cached token and end the CAS session.</td>
+                    <td class="px-4 py-2.5">Remove the token from the optional cache if you pass it, and call <code class="os-code-inline">POST /api/logout</code>. The call comes from your server, so it does not end the session in the browser.</td>
                 </tr>
                 <tr class="border-b border-[var(--color-line)]">
                     <td class="px-4 py-2.5"><code class="os-code-inline">user_has_role(user, role)</code></td>
-                    <td class="px-4 py-2.5">Check a single role on the user dict.</td>
+                    <td class="px-4 py-2.5">Does the user have this role? The roles come from your application.</td>
                 </tr>
                 <tr>
                     <td class="px-4 py-2.5"><code class="os-code-inline">user_has_any_role / user_has_all_roles</code></td>
-                    <td class="px-4 py-2.5">Check whether the user has any or all of the given roles.</td>
+                    <td class="px-4 py-2.5">Does the user have one of these roles, or all of them?</td>
                 </tr>
             </tbody>
         </table>
@@ -336,6 +432,7 @@ cas.logout(token)</code></pre>
         <span style="{{ $kw }}">return</span> JsonResponse({<span style="{{ $str }}">'valid'</span>: <span style="{{ $kw }}">False</span>}, status=401)
     <span style="{{ $kw }}">return</span> JsonResponse({<span style="{{ $str }}">'valid'</span>: <span style="{{ $kw }}">True</span>})</code></pre>
     </div>
+    @include('public.documentation.partials.credential-check-note')
 </section>
 
 {{-- Next steps --}}

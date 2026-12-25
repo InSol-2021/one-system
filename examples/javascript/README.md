@@ -7,9 +7,11 @@ Users can sign in EITHER way.
 CAS SSO flow:
 
 - **(a) Trigger CAS login** — a static page uses the UMD `CasClient` to redirect to the CAS server.
-- **(b) Handle the callback & validate the token** — the SDK extracts `?token=` from the callback URL and hands it to a tiny backend that validates it **server-to-server**.
+- **(b) Handle the callback & validate the token** — the SDK takes `?token=` out of the callback URL and hands it to a tiny backend that validates it **server-to-server**.
 - **(c) Show the authenticated user** — the page renders the user returned by the backend.
-- **(d) Logout** — clears the app session and the CAS session.
+- **(d) Logout** — ends the session of this app. The session at One System stays open: end it at
+  `{CAS_PUBLIC_URL}/auth/logout`. Only if the origin of this app is in `CORS_ALLOWED_ORIGINS` of One
+  System, and both are on the same site (as with two ports of `localhost`), the button ends it too.
 
 ## Local username/password accounts
 
@@ -33,6 +35,10 @@ two demo users** if empty (passwords stored salted+hashed with Node's `scrypt`):
   false }` for invalid — and does **not** create a browser session for that call.
   The validation call is detected by the `client_validation` field (and/or an
   `Accept: application/json` request).
+- **Limit for wrong passwords** (`guess-limit.js`): after 10 for one account, or 100 from
+  one address, `POST /login` answers `429` until 15 minutes after the first of them. If this
+  app runs behind a reverse proxy, set Express's `trust proxy` option. Otherwise all visitors
+  have the address of the proxy and share one count.
 
 The home page shows whether you're signed in (locally OR via CAS), who you are, and
 offers logout (which clears the local session).
@@ -84,7 +90,7 @@ published package.
 
 ## Prerequisites
 
-- Node.js 18+ (uses the built-in `fetch`).
+- Node.js 22+ (uses the built-in `fetch`).
 - A running One System CAS server.
 - This sample registered as a CAS client with:
   - **client_id**: `javascript-sample` (or your own — set `CAS_CLIENT_ID`)
@@ -137,10 +143,11 @@ The sample listens on the assigned port **9103**.
 |------|---------|
 | `server.js` | Express backend: serves the SDK + static pages, `POST /api/auth/validate` (server-to-server CAS), `GET`/`POST /login` (local accounts + CAS link-validation), session, logout. |
 | `db.js` | SQLite user store (`better-sqlite3`): `users` table, demo-user seeding, salted `scrypt` password hashing, `authenticate()`. |
+| `guess-limit.js` | Limit for wrong passwords. |
 | `public/index.html` | Home: local-login link, CAS login button, authenticated-user / logout UI. |
 | `public/callback.html` | Runs `cas.handleCallback()` at `/cas/callback`. |
 | `.env.example` | Configuration template. |
-| `Dockerfile` | Minimal `node:18-alpine` image (adds a build toolchain for `better-sqlite3` and a writable `./data` dir). |
+| `Dockerfile` | Minimal `node:24-alpine` image (adds a build toolchain for `better-sqlite3` and a writable `./data` dir). |
 
 > The SQLite database lives at `./data/app.db` (override with `APP_DB_PATH`). The
 > directory must be writable at runtime; in Docker it is created at

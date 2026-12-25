@@ -2,7 +2,7 @@
 # @cas-system/angular-cas-client is a normal npm dependency resolved from the
 # public registry (see package.json) — no local SDK source is needed in the
 # build context.
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /build
 
 # Copy the example app.
@@ -18,7 +18,7 @@ COPY examples/angular/ ./
 RUN npm run build
 
 # ── Stage 2: tiny runtime (Express + built dist) ─────────────────────────────
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
@@ -29,7 +29,7 @@ ENV NODE_ENV=production
 # the image small.
 RUN apk add --no-cache --virtual .build-deps python3 make g++ \
   && npm install --no-package-lock --omit=dev \
-       express@^4.19.2 dotenv@^16.4.5 better-sqlite3@^11.3.0 \
+       express@^4.19.2 dotenv@^16.4.5 better-sqlite3@^12.6.2 \
   && apk del .build-deps
 
 # Bring over the built SPA and the server (server.js + db.js).

@@ -33,7 +33,8 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // No routes for reading and writing these files.
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

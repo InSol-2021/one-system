@@ -21,6 +21,8 @@
 //! method backed by `reqwest` and plain data types, so it drops into axum,
 //! actix-web, or any other stack.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use url::Url;
@@ -28,7 +30,7 @@ use url::Url;
 /// Errors that can occur while talking to the CAS server.
 #[derive(Debug, Error)]
 pub enum CasError {
-    /// A required configuration field was empty.
+    /// A required configuration field was empty, or `server_url` redirects to another address.
     #[error("configuration error: {0}")]
     Config(String),
 
@@ -43,20 +45,26 @@ pub enum CasError {
 
 /// The authenticated user returned by the CAS server on successful validation.
 ///
-/// Mirrors the shape returned by the other SDKs: `{ id, username, email }` plus
-/// any optional roles the server includes.
+/// Mirrors the shape returned by the other SDKs: `{ id, username, email }`, and
+/// `is_linked` for a linked account.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CasUser {
-    /// Stable user identifier from the CAS server.
+    /// Identifier of the person at the CAS server. It never changes. Never null or empty.
     #[serde(default)]
     pub id: serde_json::Value,
-    /// Login name.
+    /// Login name, never empty. For a linked account it is the name in your application.
     #[serde(default)]
     pub username: String,
-    /// Email address (may be empty depending on the CAS user record).
+    /// Email address. For a linked account it is the same name as in `username`, so it is
+    /// not always an address.
     #[serde(default)]
     pub email: String,
-    /// Optional roles array, if the CAS server attaches them.
+    /// The person connected their CAS account with an account in your application. Look for
+    /// an account of your own by name only if this is true.
+    #[serde(default)]
+    pub is_linked: bool,
+    /// The CAS server sends no roles, so this is empty. Your application can fill it before
+    /// it stores the user in its session.
     #[serde(default)]
     pub roles: Vec<String>,
 }
@@ -69,31 +77,19 @@ struct ValidateRequest<'a> {
     client_secret: &'a str,
 }
 
-/// Wire shape of the JSON returned by `/api/validate-token`.
-#[derive(Deserialize)]
-struct ValidateResponse {
-    #[serde(default)]
-    valid: bool,
-    #[serde(default)]
-    user: Option<CasUser>,
-    #[serde(default)]
-    expires_at: Option<String>,
-}
-
 /// Configuration for a [`CasClient`].
 ///
-/// All values come from the host application's environment
-/// (`CAS_BASE_URL`/`CAS_SERVER_URL`, `CAS_CLIENT_ID`, `CAS_CLIENT_SECRET`,
-/// `CAS_CALLBACK_URL`). `server_url` is the address used for the **server-side**
-/// validation call (internal docker host in this deployment); the callback URL
-/// is browser-facing and registered with the CAS server.
-#[derive(Debug, Clone)]
+/// The crate reads no environment variables: your application fills in the values.
+/// `server_url` is the address used for the **server-side** validation call; the
+/// callback URL is browser-facing and registered with the CAS server.
+#[derive(Clone)]
 pub struct CasConfig {
     /// CAS server origin used for server-to-server calls, e.g.
-    /// `http://one-system-cas` (no trailing slash required — it is normalized).
+    /// `https://sso.example.com` (no trailing slash required — it is normalized).
+    /// Use the address that answers directly: redirects are not followed.
     pub server_url: String,
     /// Optional PUBLIC, browser-facing CAS origin used to build the
-    /// `/sso/login` redirect, e.g. `http://161.97.158.202:91`. In a
+    /// `/sso/login` redirect, e.g. `https://sso.example.com`. In a
     /// split-horizon deployment the browser cannot reach `server_url` (an
     /// internal docker host), so the login redirect must target this public
     /// origin instead. When empty, [`login_url`](CasClient::login_url) falls
@@ -104,8 +100,22 @@ pub struct CasConfig {
     pub client_id: String,
     /// Registered client secret (server-side only — never sent to the browser).
     pub client_secret: String,
-    /// Browser-facing callback URL registered with the CAS server.
+    /// Browser-facing callback URL registered with the CAS server. It is for your own
+    /// use: the CAS server takes the one you registered.
     pub callback_url: String,
+}
+
+/// Leaves out the value of `client_secret`, so that a logged config does not leak it.
+impl fmt::Debug for CasConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CasConfig")
+            .field("server_url", &self.server_url)
+            .field("public_url", &self.public_url)
+            .field("client_id", &self.client_id)
+            .field("client_secret", &"[hidden]")
+            .field("callback_url", &self.callback_url)
+            .finish()
+    }
 }
 
 /// The CAS SSO client.
@@ -145,8 +155,10 @@ impl CasClient {
         } else {
             config.public_url.trim_end_matches('/').to_string()
         };
+        // A redirect would hand token and client secret to another server.
         let http = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
             .build()?;
 
         Ok(Self {
@@ -188,8 +200,9 @@ impl CasClient {
     /// POSTs `{token, client_id, client_secret}` to
     /// `{CAS_BASE}/api/validate-token`. On a `200` response with
     /// `{"valid": true, "user": {...}}` the parsed [`CasUser`] is returned.
-    /// Any non-200 status, `valid != true`, or missing user yields `Ok(None)`.
-    /// Transport-level failures return [`CasError::Http`].
+    /// Any non-200 status, `valid != true`, or a user without id or username
+    /// yields `Ok(None)`. Transport-level failures return [`CasError::Http`]. A
+    /// redirect is not followed and returns [`CasError::Config`].
     ///
     /// The token is single-use: call this exactly once per callback, then store
     /// the returned user in the app's own session.
@@ -208,28 +221,29 @@ impl CasClient {
             .send()
             .await?;
 
-        if !resp.status().is_success() {
+        if let Some(target) = redirect_target(&resp) {
+            return Err(CasError::Config(format!(
+                "the CAS server answered with HTTP {} and redirects to {target}. \
+                 Set server_url to the address that answers without a redirect",
+                resp.status().as_u16()
+            )));
+        }
+        if resp.status() != reqwest::StatusCode::OK {
             return Ok(None);
         }
 
-        let parsed: ValidateResponse = match resp.json().await {
-            Ok(v) => v,
-            Err(_) => return Ok(None),
-        };
-
-        if parsed.valid {
-            if let Some(user) = parsed.user {
-                let _ = parsed.expires_at; // available if the caller wants it later
-                return Ok(Some(user));
-            }
+        match resp.bytes().await {
+            Ok(body) => Ok(parse_user(&body)),
+            Err(_) => Ok(None),
         }
-        Ok(None)
     }
 
-    /// Best-effort logout notification to the CAS server (`POST /api/logout`).
+    /// Call `POST /api/logout` at the CAS server.
     ///
-    /// The app should clear its own session regardless of the result; this is
-    /// purely advisory. Errors are swallowed into `Ok(false)`.
+    /// The call comes from your server, not from the user's browser, so it does not end
+    /// the user's session there. End your own session first. To end the other one too, send
+    /// the browser to `{CAS URL}/auth/logout`, where the person confirms it. Errors are
+    /// swallowed into `Ok(false)`.
     pub async fn logout(&self) -> Result<bool, CasError> {
         match self
             .http
@@ -241,6 +255,34 @@ impl CasClient {
             Err(_) => Ok(false),
         }
     }
+}
+
+/// Scheme and host of a redirect. The full address stays out: it can hold the token.
+fn redirect_target(resp: &reqwest::Response) -> Option<String> {
+    if !resp.status().is_redirection() {
+        return None;
+    }
+    let location = resp
+        .headers()
+        .get(reqwest::header::LOCATION)?
+        .to_str()
+        .ok()?;
+    let target = resp.url().join(location).ok()?;
+    Some(target.origin().ascii_serialization())
+}
+
+/// The user of a `/api/validate-token` reply, if it is exactly
+/// `{"valid": true, "user": {"id": ..., "username": "...", ...}}`.
+fn parse_user(body: &[u8]) -> Option<CasUser> {
+    let reply: serde_json::Value = serde_json::from_slice(body).ok()?;
+    // serde would also build a `CasUser` from a JSON array, even an empty one.
+    let user = reply.get("user").filter(|user| user.is_object())?;
+    if *reply.get("valid")? != true {
+        return None;
+    }
+    let user = CasUser::deserialize(user).ok()?;
+    let complete = !user.id.is_null() && user.id != "" && !user.username.is_empty();
+    complete.then_some(user)
 }
 
 #[cfg(test)]
@@ -269,7 +311,7 @@ mod tests {
     fn login_url_prefers_public_url_when_set() {
         let c = CasClient::new(CasConfig {
             server_url: "http://one-system-cas".into(),
-            public_url: "http://161.97.158.202:91/".into(),
+            public_url: "https://sso.example.com/".into(),
             client_id: "rust-sample".into(),
             client_secret: "secret".into(),
             callback_url: "http://localhost:9111/cas/callback".into(),
@@ -278,10 +320,76 @@ mod tests {
         // Browser redirect uses the PUBLIC base (trailing slash stripped)...
         assert_eq!(
             c.login_url().unwrap(),
-            "http://161.97.158.202:91/sso/login?client_id=rust-sample"
+            "https://sso.example.com/sso/login?client_id=rust-sample"
         );
         // ...while server-to-server calls keep using the internal base.
         assert_eq!(c.base, "http://one-system-cas");
+    }
+
+    #[test]
+    fn a_valid_reply_returns_the_user() {
+        let body = br#"{"valid":true,"user":{"id":7,"username":"asha","email":"asha@example.test"},
+            "expires_at":"2099-01-01 00:00:00"}"#;
+        let user = parse_user(body).unwrap();
+        assert_eq!((user.id, user.username.as_str()), (7.into(), "asha"));
+        assert!(!user.is_linked);
+    }
+
+    #[test]
+    fn a_linked_account_is_marked() {
+        let body = br#"{"valid":true,"user":{"id":7,"username":"a.shah","email":"a.shah","is_linked":true}}"#;
+        assert!(parse_user(body).unwrap().is_linked);
+    }
+
+    #[test]
+    fn the_user_needs_an_id_and_a_name() {
+        let accepted: Vec<&str> = [
+            r#"{"username":"asha"}"#,
+            r#"{"id":null,"username":"asha"}"#,
+            r#"{"id":"","username":"asha"}"#,
+            r#"{"id":7}"#,
+            r#"{"id":7,"username":null}"#,
+            r#"{"id":7,"username":""}"#,
+            r#"{"id":7,"username":7}"#,
+        ]
+        .into_iter()
+        .filter(|user| {
+            parse_user(format!(r#"{{"valid":true,"user":{user}}}"#).as_bytes()).is_some()
+        })
+        .collect();
+        assert_eq!(accepted, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn only_valid_true_with_a_user_object_is_a_success() {
+        let accepted: Vec<&str> = [
+            r#"{"user":{"id":7,"username":"asha"}}"#,
+            r#"{"valid":false,"user":{"id":7,"username":"asha"}}"#,
+            r#"{"valid":"true","user":{"id":7,"username":"asha"}}"#,
+            r#"{"valid":1,"user":{"id":7,"username":"asha"}}"#,
+            r#"{"valid":null,"user":{"id":7,"username":"asha"}}"#,
+            r#"{"valid":true}"#,
+            r#"{"valid":true,"user":null}"#,
+            r#"{"valid":true,"user":"asha"}"#,
+            r#"{"valid":true,"user":[]}"#,
+            r#"{"valid":true,"user":[7,"asha"]}"#,
+            r#"[true,{"id":7,"username":"asha"}]"#,
+            "not json",
+            "",
+        ]
+        .into_iter()
+        .filter(|body| parse_user(body.as_bytes()).is_some())
+        .collect();
+        assert_eq!(accepted, Vec::<&str>::new());
+    }
+
+    #[test]
+    fn debug_output_hides_the_client_secret() {
+        let mut config = client().config;
+        config.client_secret = "do-not-print-me".into();
+        let output = format!("{:?} {:?}", config.clone(), CasClient::new(config));
+        assert!(output.contains("rust-sample"));
+        assert!(!output.contains("do-not-print-me"), "{output}");
     }
 
     #[test]

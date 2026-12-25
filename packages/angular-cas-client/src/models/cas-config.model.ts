@@ -32,17 +32,46 @@ export interface CasConfig {
   /**
    * URL to which the CAS server redirects after successful login.
    * Defaults to `window.location.origin + '/cas/callback'` when omitted.
+   *
+   * The CAS server always uses the callback URL that is registered for your
+   * client, so set the same URL here.
    */
   callbackUrl?: string;
 
   /**
-   * Your backend endpoint that proxies token validation to the CAS server.
-   * When provided, `validateTokenViaBackend()` will POST the token here
-   * instead of calling the CAS server directly from the browser.
+   * Your backend endpoint that validates the token with the CAS server.
+   *
+   * You need it to sign users in: `validateTokenViaBackend()` POSTs the token
+   * here, and fails with an error when this option is missing. The browser
+   * cannot ask the CAS server itself, because that takes the client secret.
+   *
+   * The endpoint may reply with the user, with `{ user }`, or with the CAS
+   * server's own reply `{ valid: true, user }`.
    *
    * @example `'/api/auth/validate'`
    */
   backendValidateUrl?: string;
+
+  /**
+   * Keep the user in `sessionStorage`, so that a page reload stays signed in.
+   * With `false` the user is kept in memory only, and a reload signs the user
+   * out of your app.
+   *
+   * @default true
+   */
+  persistUser?: boolean;
+
+  /**
+   * Keep the SSO token in `sessionStorage` too.
+   *
+   * Turn this on only if your app still sends the SSO token as a `Bearer`
+   * credential after a page reload. Any script on your pages can read it there.
+   * By default the token is kept in memory for the current page, and a token
+   * that an older version of this SDK stored is deleted.
+   *
+   * @default false
+   */
+  persistToken?: boolean;
 }
 
 /**
@@ -51,7 +80,7 @@ export interface CasConfig {
  * @example
  * ```typescript
  * const user: CasUser = {
- *   id: '42',
+ *   id: 42,
  *   username: 'jdoe',
  *   email: 'jdoe@example.com',
  *   roles: ['admin', 'editor'],
@@ -59,18 +88,24 @@ export interface CasConfig {
  * ```
  */
 export interface CasUser {
-  /** Unique identifier of the user. */
-  id: string;
+  /** Unique identifier of the user from the CAS server, which sends a number. It never changes. */
+  id: string | number;
 
   /** Login username. */
   username: string;
 
-  /** Email address. */
+  /** Email address, unless `is_linked` is `true`. */
   email: string;
 
   /**
-   * Roles assigned to the user (e.g. `['admin', 'editor']`).
-   * May be `undefined` if the CAS server does not return roles.
+   * `true` when the person connected an account of your own app. `username` and
+   * `email` then both hold the name of that account.
+   */
+  is_linked?: boolean;
+
+  /**
+   * Roles of the user (e.g. `['admin', 'editor']`). The CAS server does not
+   * send any. Your backend can add them to its reply.
    */
   roles?: string[];
 }
@@ -83,7 +118,7 @@ export interface CasUser {
  * ```typescript
  * const response: CasValidateResponse = {
  *   valid: true,
- *   user: { id: '42', username: 'jdoe', email: 'jdoe@example.com' },
+ *   user: { id: 42, username: 'jdoe', email: 'jdoe@example.com' },
  *   expires_at: '2026-01-01T00:00:00Z',
  * };
  * ```
@@ -95,7 +130,7 @@ export interface CasValidateResponse {
   /** The authenticated user (present only when `valid` is `true`). */
   user?: CasUser;
 
-  /** ISO datetime at which the token expires. */
+  /** Until when your app may keep the user signed in (ISO date and time). It is not about the token. */
   expires_at?: string;
 }
 

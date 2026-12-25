@@ -31,16 +31,23 @@ class CallbackUrlPolicyTest extends TestCase
     public function test_public_http_depends_on_policy_flag(): void
     {
         config(['app.allow_http_callbacks' => true]);
-        $this->assertTrue($this->passes('http://182.93.65.132:85/Hom/Index'));
+        $this->assertTrue($this->passes('http://portal.example.com:85/callback'));
 
         config(['app.allow_http_callbacks' => false]);
-        $this->assertFalse($this->passes('http://182.93.65.132:85/Hom/Index'));
+        $this->assertFalse($this->passes('http://portal.example.com:85/callback'));
     }
 
     public function test_non_http_schemes_are_rejected(): void
     {
         $this->assertFalse($this->passes('javascript:alert(1)'));
         $this->assertFalse($this->passes('ftp://example.com/file'));
+    }
+
+    /** Every user sees the address on their profile page. */
+    public function test_an_address_with_a_user_name_or_password_is_rejected(): void
+    {
+        $this->assertFalse($this->passes('https://shop:s3cret@portal.example.com/callback'));
+        $this->assertFalse($this->passes('https://s3cret@portal.example.com/callback'));
     }
 
     public function test_insecure_flag(): void

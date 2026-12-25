@@ -12,7 +12,7 @@
         <div class="flex flex-wrap gap-4 mt-4 text-xs text-[var(--color-muted)]">
             <span class="flex items-center gap-1.5"><i class="fas fa-clock text-[var(--color-faint)]"></i> 10 minutes</span>
             <span class="flex items-center gap-1.5"><i class="fas fa-signal text-[var(--color-faint)]"></i> Beginner</span>
-            <span class="flex items-center gap-1.5"><i class="fas fa-check-circle text-[var(--color-faint)]"></i> No prerequisites</span>
+            <span class="flex items-center gap-1.5"><i class="fas fa-check-circle text-[var(--color-faint)]"></i> Needs PHP 8.3+, Composer, Node.js 20+ and PostgreSQL</span>
         </div>
     </div>
 </section>
@@ -23,7 +23,7 @@
         <li><a href="#step1" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">1. Install the One System server</a></li>
         <li><a href="#step2" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">2. Configure environment</a></li>
         <li><a href="#step3" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">3. Run migrations</a></li>
-        <li><a href="#step4" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. Create admin account</a></li>
+        <li><a href="#step4" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. Sign in as administrator</a></li>
         <li><a href="#step5" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. Register a client application</a></li>
         <li><a href="#step6" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">6. Test SSO authentication</a></li>
     </ol>
@@ -39,14 +39,14 @@
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>Terminal</span></div>
         <pre><code><span class="text-[#94a3b8]"># Clone the repository</span>
-git clone https://github.com/your-org/one-system.git
+git clone https://github.com/InSol-2021/one-system.git
 cd one-system
 
 <span class="text-[#94a3b8]"># Install PHP dependencies</span>
 composer install
 
 <span class="text-[#94a3b8]"># Install frontend dependencies and build assets</span>
-npm install && npm run build</code></pre>
+npm ci && npm run build</code></pre>
     </div>
 </section>
 
@@ -64,7 +64,11 @@ php artisan key:generate</code></pre>
     </div>
     <div class="os-codeblock">
         <div class="os-codeblock-head"><span>.env</span></div>
-        <pre><code><span class="text-[#94a3b8]"># Database</span>
+        <pre><code><span class="text-[#94a3b8]"># Only on your own computer: the defaults are for a server with HTTPS</span>
+APP_ENV=local
+SESSION_SECURE_COOKIE=false
+
+<span class="text-[#94a3b8]"># Database</span>
 DB_CONNECTION=pgsql
 DB_HOST=127.0.0.1
 DB_PORT=5432
@@ -72,20 +76,10 @@ DB_DATABASE=one_system
 DB_USERNAME=your_db_user
 DB_PASSWORD=your_db_password
 
-<span class="text-[#94a3b8]"># Redis (optional, recommended for sessions and cache)</span>
-CACHE_DRIVER=redis
-SESSION_DRIVER=redis
-
-<span class="text-[#94a3b8]"># JWT signing secret — required (HS256, keep this private)</span>
-JWT_SECRET=your_long_random_secret
-
-<span class="text-[#94a3b8]"># reCAPTCHA v3 (recommended for the public login form)</span>
-RECAPTCHAV3_SITEKEY=your_recaptcha_site_key
-RECAPTCHAV3_SECRET=your_recaptcha_secret
-
-<span class="text-[#94a3b8]"># Allowed browser origins for SSO redirects / CORS</span>
-CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com</code></pre>
+<span class="text-[#94a3b8]"># Signs the SSO tokens. Create it with: openssl rand -hex 48</span>
+JWT_SECRET=your_long_random_secret</code></pre>
     </div>
+    <p class="text-xs text-[var(--color-muted)] mt-3"><code class="os-code-inline">.env.example</code> explains the other settings.</p>
 </section>
 
 {{-- Step 3 --}}
@@ -94,27 +88,27 @@ CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com</code></p
         <div class="w-8 h-8 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">3</div>
         <h2 class="text-xl font-semibold text-[var(--color-ink)]">Run migrations</h2>
     </div>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">Create the database tables and seed initial data. Re-run this after every upgrade to apply new migrations:</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">Create an empty PostgreSQL database, then its tables and the first administrator:</p>
     <div class="os-codeblock">
         <pre><code>php artisan migrate --seed</code></pre>
     </div>
-    <p class="text-xs text-[var(--color-muted)] mt-3">This creates: <code class="os-code-inline">users</code>, <code class="os-code-inline">client_systems</code>, <code class="os-code-inline">sso_tokens</code>, <code class="os-code-inline">audit_logs</code>, <code class="os-code-inline">ip_whitelists</code>, and more.</p>
+    <p class="text-xs text-[var(--color-muted)] mt-3">After an upgrade, run <code class="os-code-inline">php artisan migrate</code>. Seeding again never changes existing accounts.</p>
 </section>
 
 {{-- Step 4 --}}
 <section id="step4" class="mb-12">
     <div class="flex gap-4 mb-4">
         <div class="w-8 h-8 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">4</div>
-        <h2 class="text-xl font-semibold text-[var(--color-ink)]">Create admin account</h2>
+        <h2 class="text-xl font-semibold text-[var(--color-ink)]">Sign in as administrator</h2>
     </div>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">Register your first admin user. Start the server first:</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">Start the server:</p>
     <div class="os-codeblock mb-4">
         <pre><code>php artisan serve --port=8000</code></pre>
     </div>
-    <p class="text-sm text-[var(--color-ink-2)] mb-3">Then navigate to <code class="os-code-inline">http://localhost:8000/auth/register</code> and create your account. The first user registered is automatically assigned the <strong>admin</strong> role.</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-3">Then open <code class="os-code-inline">http://localhost:8000/auth/login</code> and sign in as <code class="os-code-inline">admin</code>. Step 3 printed the password.</p>
     <div class="os-alert os-alert-warning">
         <i class="fas fa-exclamation-triangle mt-0.5"></i>
-        <span><strong>Important:</strong> Only the first registered user gets admin privileges. Subsequent users are created as regular users. The admin and user areas now require authentication, so sign in before visiting any panel route.</span>
+        <span><strong>Important:</strong> the password is random and is shown only once. Set your own email address and password in your profile, and enable two-factor authentication.</span>
     </div>
 </section>
 
@@ -128,11 +122,11 @@ CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com</code></p
     <ol class="space-y-3 text-sm text-[var(--color-ink-2)] mb-6">
         <li class="flex items-start gap-3">
             <span class="w-5 h-5 bg-[var(--color-accent-soft)] text-[var(--color-accent-strong)] border border-[var(--color-accent-line)] rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">a</span>
-            <span>Navigate to <strong>Admin panel &rarr; Client systems &rarr; Add new</strong></span>
+            <span>Navigate to <strong>Admin &rarr; Client systems &rarr; Add client system</strong></span>
         </li>
         <li class="flex items-start gap-3">
             <span class="w-5 h-5 bg-[var(--color-accent-soft)] text-[var(--color-accent-strong)] border border-[var(--color-accent-line)] rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">b</span>
-            <span>Enter your application name, URL, and the registered <strong>callback URL</strong> One System will redirect back to</span>
+            <span>Enter a name, a description and the <strong>callback URL</strong> that One System redirects back to</span>
         </li>
         <li class="flex items-start gap-3">
             <span class="w-5 h-5 bg-[var(--color-accent-soft)] text-[var(--color-accent-strong)] border border-[var(--color-accent-line)] rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0">c</span>
@@ -145,7 +139,7 @@ CORS_ALLOWED_ORIGINS=https://app.example.com,https://admin.example.com</code></p
     </ol>
     <div class="os-alert">
         <i class="fas fa-info-circle text-[var(--color-accent)] mt-0.5"></i>
-        <span>For the service-to-service token endpoint, add your client server's IP to the whitelist from <strong>Admin &rarr; IP whitelist</strong> so One System accepts those requests.</span>
+        <span>You can limit the token endpoints to your client servers under <strong>Admin &rarr; IP whitelist</strong>. As soon as one rule is active, requests from all other addresses are refused.</span>
     </div>
 </section>
 
@@ -167,7 +161,7 @@ GET http://localhost:8000/sso/login?client_id=YOUR_CLIENT_ID
 <span class="text-[#94a3b8]"># Redirect lands at: https://your-app.example.com/callback?token=&lt;JWT&gt;</span></code></pre>
     </div>
 
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">To mint a token server to server (for example, in a back-channel job), call the IP-whitelisted issuance endpoint with your client credentials and a username:</p>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">To mint a token server to server (for example, in a back-channel job), call the issuance endpoint with your client credentials and a username:</p>
     <div class="os-codeblock mb-4">
         <div class="os-codeblock-head">
             <span class="flex items-center gap-2"><span class="os-badge os-badge-accent">POST</span> /api/sso/token</span>

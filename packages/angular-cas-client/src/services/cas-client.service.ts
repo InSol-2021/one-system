@@ -1,25 +1,21 @@
 import { Inject, Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
-import { Observable, of, catchError, map } from 'rxjs';
+import { Observable, of, catchError, map, throwError } from 'rxjs';
 
-import {
-  CAS_CONFIG,
-  CasConfig,
-  CasUser,
-  CasValidateResponse,
-} from '../models/cas-config.model';
-
-/** Key used for persisting the JWT token in `sessionStorage`. */
-const TOKEN_STORAGE_KEY = 'cas_token';
-
-/** Key used for persisting the serialised `CasUser` in `sessionStorage`. */
-const USER_STORAGE_KEY = 'cas_user';
+import { CAS_CONFIG, type CasConfig, type CasUser } from '../models/cas-config.model';
+import { readTokenFromUrl, removeTokenFromUrl } from '../utils/address-bar';
+import { readUser } from '../utils/read-user';
+import { CasSession, rememberReturnUrl } from '../utils/session';
+import { timeLimit } from '../utils/time-limit';
+import { toLocalPath } from '../utils/urls';
 
 /**
  * Low-level CAS client service.
  *
  * Handles direct interactions with the CAS server and local session
- * management (token storage, user retrieval, role checks).
+ * management (user retrieval, role checks). It keeps the user in
+ * `sessionStorage` and the token in memory, see `persistUser` and
+ * `persistToken` in {@link CasConfig}.
  *
  * > **Tip:** For most application code prefer the higher-level
  * > {@link CasAuthService} which wraps this service with reactive
@@ -39,6 +35,8 @@ export class CasClientService {
   /** Resolved callback URL — falls back to `origin + '/cas/callback'`. */
   private readonly callbackUrl: string;
 
+  private readonly session: CasSession;
+
   constructor(
     @Inject(CAS_CONFIG) private readonly config: CasConfig,
     private readonly http: HttpClient,
@@ -46,6 +44,7 @@ export class CasClientService {
     this.callbackUrl =
       this.config.callbackUrl ??
       `${typeof window !== 'undefined' ? window.location.origin : ''}/cas/callback`;
+    this.session = new CasSession(this.config);
   }
 
   // ---------------------------------------------------------------------------
@@ -57,7 +56,7 @@ export class CasClientService {
    *
    * @param returnUrl - Optional URL to redirect the user to after the CAS
    *   callback has been processed.  Stored in `sessionStorage` so the
-   *   callback component can read it later.
+   *   callback component can read it later.  It must be a page of this app.
    * @returns The absolute CAS login URL.
    *
    * @example
@@ -67,7 +66,7 @@ export class CasClientService {
    */
   getLoginUrl(returnUrl?: string): string {
     if (returnUrl) {
-      sessionStorage.setItem('cas_return_url', returnUrl);
+      rememberReturnUrl(returnUrl);
     }
 
     const params = new URLSearchParams({
@@ -98,97 +97,72 @@ export class CasClientService {
    * Extract the JWT token from the current page URL's query string.
    *
    * The CAS server redirects to `{callbackUrl}?token=JWT_TOKEN` after a
-   * successful login.
+   * successful login. This method leaves the URL as it is.
+   * {@link handleCallback} and {@link validateTokenViaBackend} remove the
+   * parameter, and after that it is `null` here.
    *
    * @returns The token string, or `null` if not present.
    */
   extractTokenFromUrl(): string | null {
-    if (typeof window === 'undefined') {
-      return null;
-    }
-
-    const params = new URLSearchParams(window.location.search);
-    return params.get('token');
+    return readTokenFromUrl();
   }
 
   /**
-   * Validate a JWT token by POSTing it to the backend validation endpoint.
+   * Validate a JWT token by POSTing it to your backend, at
+   * `backendValidateUrl` in {@link CasConfig}.
    *
-   * If `backendValidateUrl` is configured in {@link CasConfig} the request
-   * goes there; otherwise it falls back to the CAS server's
-   * `POST /api/sso/validate` endpoint directly.
-   *
-   * On success the returned `CasUser` is automatically persisted in
-   * `sessionStorage`.
+   * If the token is in the address bar, it is removed there first. On success
+   * the returned `CasUser` is kept for the session.
    *
    * @param token - JWT token obtained from the CAS callback URL.
    * @returns An `Observable` that emits the validated `CasUser` or `null`
-   *   if validation fails.
+   *   if validation fails. It fails with an error if `backendValidateUrl` is
+   *   not configured.
    */
   validateTokenViaBackend(token: string): Observable<CasUser | null> {
-    const url =
-      this.config.backendValidateUrl ??
-      `${this.config.serverUrl}/api/sso/validate`;
+    removeTokenFromUrl(token);
+
+    const url = this.config.backendValidateUrl;
+    if (!url) {
+      return throwError(
+        () =>
+          new Error(
+            '[CAS Client] backendValidateUrl is not configured. ' +
+              'Token validation must be performed by your backend server.',
+          ),
+      );
+    }
 
     const headers = new HttpHeaders({ 'Content-Type': 'application/json' });
     const body = { token, client_id: this.config.clientId };
+    const { signOuts } = this.session;
 
-    return this.http
-      .post<CasUser | CasValidateResponse>(url, body, { headers })
-      .pipe(
-        map((response) => {
-          const user = this.extractUser(response);
-          if (!user) {
-            return null;
-          }
-          this.setToken(token);
-          this.setUser(user);
-          return user;
-        }),
-        catchError(() => of(null)),
-      );
+    return this.http.post<unknown>(url, body, { headers }).pipe(
+      map((reply) => {
+        const user = readUser(reply);
+        // Whoever has signed out in the meantime stays signed out.
+        if (!user || this.session.signOuts !== signOuts) return null;
+
+        this.session.start(user, token);
+        return user;
+      }),
+      catchError(() => of(null)),
+    );
   }
 
   /**
-   * Normalise a validation response into a {@link CasUser}.
-   *
-   * The CAS server's `/api/sso/validate` (and `/api/validate-token`) endpoint
-   * wraps the user in an envelope: `{ valid, user: { id, username, email }, expires_at }`.
-   * A custom `backendValidateUrl` may instead return a bare `CasUser`. This helper
-   * accepts either shape and returns `null` when validation did not succeed.
-   */
-  private extractUser(
-    response: CasUser | CasValidateResponse | null,
-  ): CasUser | null {
-    if (!response) {
-      return null;
-    }
-
-    // CAS envelope shape: { valid, user, expires_at }
-    if ('user' in response || 'valid' in response) {
-      const envelope = response as CasValidateResponse;
-      if (envelope.valid === false || !envelope.user) {
-        return null;
-      }
-      return envelope.user;
-    }
-
-    // Bare CasUser returned directly by a custom backend.
-    return response as CasUser;
-  }
-
-  /**
-   * Full callback handler: extracts the token from the URL and validates it
+   * Full callback handler: takes the token out of the URL and validates it
    * via the backend in one step.
    *
-   * @returns An `Observable` that emits the validated `CasUser` or `null`.
+   * A token works only once, so call this once per login. Without a token in
+   * the URL, as after Back or a reload, it emits the user who is signed in.
+   *
+   * @returns An `Observable` that emits the validated `CasUser` or `null`. It
+   *   fails with an error if `backendValidateUrl` is not configured.
    */
   handleCallback(): Observable<CasUser | null> {
     const token = this.extractTokenFromUrl();
-    if (!token) {
-      return of(null);
-    }
-    return this.validateTokenViaBackend(token);
+    return token ? this.validateTokenViaBackend(token) : of(this.getUser());
   }
 
   // ---------------------------------------------------------------------------
@@ -196,44 +170,35 @@ export class CasClientService {
   // ---------------------------------------------------------------------------
 
   /**
-   * Retrieve the currently stored JWT token.
+   * Retrieve the JWT token of the sign-in that happened on this page.
    *
-   * @returns The token string or `null` if not logged in.
+   * The token is kept in memory only, so this is `null` after a page reload,
+   * unless `persistToken` is on. The CAS server accepts the token once, and
+   * that has happened by now.
+   *
+   * @returns The token string or `null`.
    */
   getToken(): string | null {
-    if (typeof sessionStorage === 'undefined') {
-      return null;
-    }
-    return sessionStorage.getItem(TOKEN_STORAGE_KEY);
+    return this.session.getToken();
   }
 
   /**
-   * Retrieve the stored `CasUser` from `sessionStorage`.
+   * Retrieve the `CasUser`: from `sessionStorage`, or from memory with
+   * `persistUser: false`.
    *
    * @returns The user object or `null` if not authenticated.
    */
   getUser(): CasUser | null {
-    if (typeof sessionStorage === 'undefined') {
-      return null;
-    }
-    const raw = sessionStorage.getItem(USER_STORAGE_KEY);
-    if (!raw) {
-      return null;
-    }
-    try {
-      return JSON.parse(raw) as CasUser;
-    } catch {
-      return null;
-    }
+    return this.session.getUser();
   }
 
   /**
-   * Check whether a user session exists (token + user present).
+   * Check whether a user session exists. Does not depend on the token.
    *
    * @returns `true` when the user is authenticated.
    */
   isAuthenticated(): boolean {
-    return this.getToken() !== null && this.getUser() !== null;
+    return this.getUser() !== null;
   }
 
   /**
@@ -242,55 +207,56 @@ export class CasClientService {
    * The central One System SSO session is intentionally preserved, so signing
    * out of one connected application does not sign the user out everywhere.
    *
-   * @param redirectUrl - URL to land on after logout completes.
+   * @param redirectUrl - Address of your app to open. If omitted, or if it is
+   *   on another site, the start page opens.
    */
   logout(redirectUrl?: string): void {
-    this.clearSession();
-
-    if (typeof window !== 'undefined') {
-      const finalRedirect = new URL(redirectUrl ?? '/', window.location.origin).toString();
-      window.location.assign(finalRedirect);
-    }
+    this.session.clear();
+    this.leavePage(redirectUrl);
   }
 
   /**
-   * End this client session and the shared One System SSO session.
+   * End this client session, then ask One System to end its session too, and
+   * then leave the page. The page is also left when One System fails or does
+   * not answer.
    *
-   * CAS logout is POST-only to prevent forced logout through a cross-site GET.
-   * The local redirect runs in `finally`, so users are never stranded on an
-   * API error response if the CAS notification is unavailable.
+   * One System ends its session only if its cookie comes along. That needs an
+   * app on the same site, like `app.example.com` and `sso.example.com`, and the
+   * origin of the app in `CORS_ALLOWED_ORIGINS` of One System. From another
+   * site, send the browser to `{serverUrl}/auth/logout` instead.
    *
-   * @param redirectUrl - URL to land on after global logout completes.
+   * @param redirectUrl - Address of your app to open. If omitted, or if it is
+   *   on another site, the start page opens.
    */
   async logoutEverywhere(redirectUrl?: string): Promise<void> {
-    this.clearSession();
+    this.session.clear();
 
     if (typeof window === 'undefined') {
       return;
     }
 
-    const finalRedirect = new URL(redirectUrl ?? '/', window.location.origin).toString();
-
     try {
       await fetch(`${this.config.serverUrl}/api/logout`, {
         method: 'POST',
         credentials: 'include',
+        signal: timeLimit(),
         headers: {
           Accept: 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
         },
       });
-    } finally {
-      window.location.assign(finalRedirect);
+    } catch {
+      // The person is signed out of this app all the same.
     }
+
+    this.leavePage(redirectUrl);
   }
 
-  private clearSession(): void {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-      sessionStorage.removeItem(USER_STORAGE_KEY);
-      sessionStorage.removeItem('cas_return_url');
-    }
+  private leavePage(redirectUrl = '/'): void {
+    if (typeof window === 'undefined') return;
+
+    const { origin } = window.location;
+    window.location.assign(origin + toLocalPath(redirectUrl, origin));
   }
 
   // ---------------------------------------------------------------------------
@@ -334,23 +300,5 @@ export class CasClientService {
       return false;
     }
     return roles.every((role) => user.roles!.includes(role));
-  }
-
-  // ---------------------------------------------------------------------------
-  //  Private helpers
-  // ---------------------------------------------------------------------------
-
-  /** Persist the JWT token. */
-  private setToken(token: string): void {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(TOKEN_STORAGE_KEY, token);
-    }
-  }
-
-  /** Persist the user object. */
-  private setUser(user: CasUser): void {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
-    }
   }
 }

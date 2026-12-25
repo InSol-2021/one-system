@@ -2,16 +2,22 @@
 
 namespace App\Livewire\Admin;
 
+use Closure;
 use Livewire\Component;
 use Livewire\WithPagination;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Rules\AccountEmail;
 use App\Rules\PasswordComplexity;
+use App\Services\TwoFactorService;
+use App\Support\SignInLimits;
 use App\Livewire\Concerns\AuthorizesAdmin;
 
 class UsersComponent extends Component
@@ -20,7 +26,7 @@ class UsersComponent extends Component
     use AuthorizesAdmin;
 
     public const USERNAME_MAX = 50;
-    public const NAME_MAX = 100;
+    public const NAME_MAX = 255;
     public const EMAIL_MAX = 255;
     public const PASSWORD_MAX = 255;
 
@@ -44,6 +50,11 @@ class UsersComponent extends Component
     public $role = 'user';
     public $first_name = '';
     public $last_name = '';
+    public $isActive = true;
+
+    /** The account in the edit form was made by a visitor and waits for approval. */
+    #[Locked]
+    public $registeredItself = false;
 
     protected $paginationTheme = 'tailwind';
 
@@ -51,24 +62,25 @@ class UsersComponent extends Component
     {
         $ignoreId = $this->showEditModal ? $this->selectedUserId : null;
 
-        // Format rules apply to new or changed usernames only, so editing a
-        // legacy account whose username predates the policy still works.
-        $original = $ignoreId ? User::whereKey($ignoreId)->value('username') : null;
-        $usernameRules = ['required', 'string', 'max:' . self::USERNAME_MAX];
-        if ($original === null || $original !== trim((string) $this->username)) {
-            $usernameRules = array_merge($usernameRules, ['min:3', 'regex:/^[A-Za-z0-9._@-]+$/']);
+        // These rules apply to new or changed names and addresses only, so
+        // editing a legacy account that predates the policy still works.
+        $original = $ignoreId ? User::find($ignoreId) : null;
+        $usernameRules = ['required', 'string'];
+        if ($original?->username !== trim((string) $this->username)) {
+            $usernameRules = array_merge($usernameRules, ['min:3', 'max:' . self::USERNAME_MAX, 'regex:/^[A-Za-z0-9._@-]+$/']);
         }
-        $usernameRules[] = $this->caseInsensitiveUnique('username', $ignoreId);
+        $usernameRules[] = $this->notTaken($ignoreId);
 
         return [
             'username' => $usernameRules,
             'email' => [
-                'required', 'string', 'email:rfc', 'max:' . self::EMAIL_MAX,
-                $this->caseInsensitiveUnique('email', $ignoreId),
+                'required', 'string', 'max:' . self::EMAIL_MAX, new AccountEmail($original?->email),
+                $this->notTaken($ignoreId),
             ],
             'role' => ['required', Rule::in(['admin', 'user'])],
             'first_name' => ['nullable', 'string', 'max:' . self::NAME_MAX],
             'last_name' => ['nullable', 'string', 'max:' . self::NAME_MAX],
+            'isActive' => ['boolean'],
             'password' => array_merge(
                 [$this->showCreateModal ? 'required' : 'nullable', 'string', 'max:' . self::PASSWORD_MAX, 'confirmed'],
                 [new PasswordComplexity()]
@@ -80,7 +92,6 @@ class UsersComponent extends Component
     {
         return [
             'username.regex' => 'Username may contain only letters, numbers, dots, @, hyphens and underscores.',
-            'email.email' => 'Enter a valid email address, e.g. name@example.com.',
             'password.confirmed' => 'The password confirmation does not match.',
         ];
     }
@@ -123,11 +134,7 @@ class UsersComponent extends Component
 
     public function openEditModal($userId)
     {
-        $user = User::find($userId);
-
-        if (! $user) {
-            session()->flash('error', 'That user no longer exists.');
-
+        if (! $user = $this->findOther($userId)) {
             return;
         }
 
@@ -138,16 +145,15 @@ class UsersComponent extends Component
         $this->role = $user->role;
         $this->first_name = $user->first_name ?? '';
         $this->last_name = $user->last_name ?? '';
+        $this->isActive = (bool) $user->is_active;
+        $this->registeredItself = ! $user->is_active
+            && AuditLog::where(['user_id' => $user->id, 'action' => 'user_registration'])->exists();
         $this->showEditModal = true;
     }
 
     public function openDeleteModal($userId)
     {
-        $user = User::find($userId);
-
-        if (! $user) {
-            session()->flash('error', 'That user no longer exists.');
-
+        if (! $user = $this->findOther($userId)) {
             return;
         }
 
@@ -214,38 +220,17 @@ class UsersComponent extends Component
     {
         $this->authorizeAdmin();
 
-        if ($this->processing) {
-            return;
-        }
-
-        $user = User::find($this->selectedUserId);
-
-        if (! $user) {
-            $this->closeModals();
-            session()->flash('error', 'That user no longer exists.');
-
+        if ($this->processing || ! $user = $this->findOther($this->selectedUserId)) {
             return;
         }
 
         $this->normalizeInput();
         $this->validate();
 
-        if ($user->role === 'admin' && $this->role !== 'admin' && $this->isLastAdmin($user)) {
-            $this->addError('role', 'This is the only admin account. Promote another user to admin first.');
-
-            return;
-        }
-
-        if ((int) $user->id === (int) $this->actingUserId() && $this->role !== 'admin') {
-            $this->addError('role', 'You cannot remove your own admin role.');
-
-            return;
-        }
-
         $this->processing = true;
 
         try {
-            $before = $user->only(['username', 'email', 'role', 'first_name', 'last_name']);
+            $before = $user->only(['username', 'email', 'role', 'first_name', 'last_name', 'is_active']);
 
             $updateData = [
                 'username' => $this->username,
@@ -253,6 +238,7 @@ class UsersComponent extends Component
                 'role' => $this->role,
                 'first_name' => $this->first_name ?: null,
                 'last_name' => $this->last_name ?: null,
+                'is_active' => (bool) $this->isActive,
             ];
 
             $passwordChanged = ! empty($this->password);
@@ -263,7 +249,7 @@ class UsersComponent extends Component
                 $updateData['remember_token'] = Str::random(60);
             }
 
-            $user->forceFill($updateData)->save();
+            $this->whileStillAdmin(fn () => $user->forceFill($updateData)->save());
 
             $changes = array_keys(array_diff_assoc(
                 array_map('strval', $user->only(array_keys($before))),
@@ -276,6 +262,7 @@ class UsersComponent extends Component
                 'password_changed' => $passwordChanged,
                 'previous_role' => $before['role'],
                 'role' => $user->role,
+                'is_active' => $user->is_active,
             ]);
 
             $this->closeModals();
@@ -293,30 +280,7 @@ class UsersComponent extends Component
     {
         $this->authorizeAdmin();
 
-        if ($this->processing) {
-            return;
-        }
-
-        $user = User::find($this->selectedUserId);
-
-        if (! $user) {
-            $this->closeModals();
-            session()->flash('error', 'That user no longer exists.');
-
-            return;
-        }
-
-        if ((int) $user->id === (int) $this->actingUserId()) {
-            $this->closeModals();
-            session()->flash('error', 'You cannot delete your own account.');
-
-            return;
-        }
-
-        if ($user->role === 'admin' && $this->isLastAdmin($user)) {
-            $this->closeModals();
-            session()->flash('error', 'You cannot delete the only admin account.');
-
+        if ($this->processing || ! $user = $this->findOther($this->selectedUserId)) {
             return;
         }
 
@@ -325,7 +289,7 @@ class UsersComponent extends Component
         try {
             $username = $user->username;
 
-            DB::transaction(function () use ($user) {
+            $this->whileStillAdmin(function () use ($user) {
                 // Audit before deleting: audit_logs.user_id is ON DELETE SET
                 // NULL, so keep the identity in the details.
                 $this->audit('user_deleted', 'delete_user', "Deleted user {$user->username}", $user, [
@@ -349,6 +313,40 @@ class UsersComponent extends Component
         }
     }
 
+    /** For somebody who lost the phone and the backup codes. */
+    public function resetTwoFactor($userId, TwoFactorService $twoFactor)
+    {
+        $this->authorizeAdmin();
+
+        if (! ($user = $this->findOther($userId))?->two_factor_enabled) {
+            return;
+        }
+
+        $twoFactor->disable($user);
+        $this->audit('user_updated', 'reset_two_factor', "Turned off two-factor authentication for {$user->username}", $user, [
+            'username' => $user->username,
+        ]);
+
+        session()->flash('message', "{$user->username} can sign in without a two-factor code now and should set it up again.");
+    }
+
+    public function unlock($userId)
+    {
+        $this->authorizeAdmin();
+        $user = User::find($userId);
+
+        if (! $user) {
+            return;
+        }
+
+        SignInLimits::unlock($user);
+        $this->audit('user_updated', 'unlock_user', "Unlocked user {$user->username}", $user, [
+            'username' => $user->username,
+        ]);
+
+        session()->flash('message', "{$user->username} can try to sign in again.");
+    }
+
     private function normalizeInput(): void
     {
         $this->username = trim((string) $this->username);
@@ -357,30 +355,53 @@ class UsersComponent extends Component
         $this->last_name = trim((string) $this->last_name);
     }
 
-    private function caseInsensitiveUnique(string $column, $ignoreId = null)
+    private function notTaken($ignoreId = null)
     {
-        return function ($attribute, $value, $fail) use ($column, $ignoreId) {
-            $exists = User::query()
-                ->whereRaw("LOWER({$column}) = ?", [mb_strtolower(trim((string) $value))])
-                ->when($ignoreId, fn ($q) => $q->where('id', '!=', $ignoreId))
-                ->exists();
-
-            if ($exists) {
-                $fail($column === 'email'
+        return function ($attribute, $value, $fail) use ($ignoreId) {
+            if (User::isTaken((string) $value, $ignoreId)) {
+                $fail($attribute === 'email'
                     ? 'This email address is already in use.'
                     : 'This username is already taken.');
             }
         };
     }
 
-    private function isLastAdmin(User $user): bool
+    /**
+     * The account to change, or null after saying why not. This page asks for no
+     * password. Admins change their own account on the profile page, which does:
+     * an unlocked computer must not be enough to take it over.
+     */
+    private function findOther($userId): ?User
     {
-        return User::where('role', 'admin')->where('id', '!=', $user->id)->doesntExist();
+        $user = User::find($userId);
+
+        if ($user && ! $user->is(Auth::user())) {
+            return $user;
+        }
+
+        $this->closeModals();
+        session()->flash('error', $user ? 'Change your own account on your profile page.' : 'That user no longer exists.');
+
+        return null;
+    }
+
+    /**
+     * Two admins may take each other's rights away at the same moment. With all
+     * admins locked, the second request waits for the first and is refused. So
+     * there is always an admin left: the one who made the change.
+     */
+    private function whileStillAdmin(Closure $change): void
+    {
+        DB::transaction(function () use ($change) {
+            $admins = User::active()->admins()->orderBy('id')->lockForUpdate()->pluck('id');
+            abort_unless($admins->contains(Auth::id()), 403);
+            $change();
+        });
     }
 
     private function actingUserId()
     {
-        return session('user_id') ?? auth()->id();
+        return Auth::id();
     }
 
     private function audit(string $eventType, string $action, string $description, User $subject, array $details): void
@@ -407,6 +428,7 @@ class UsersComponent extends Component
         $this->role = 'user';
         $this->first_name = '';
         $this->last_name = '';
+        $this->isActive = true;
         $this->selectedUserId = null;
         $this->resetErrorBag();
         $this->resetValidation();
@@ -415,7 +437,7 @@ class UsersComponent extends Component
     public function render()
     {
         $term = trim((string) $this->search);
-        $query = User::query()->orderBy('created_at', 'desc');
+        $query = User::query()->orderByDesc('created_at')->orderByDesc('id');
 
         if ($term !== '') {
             // Escape LIKE wildcards so "%" or "_" match literally.
@@ -443,6 +465,9 @@ class UsersComponent extends Component
 
         return view('livewire.admin.users-component', [
             'users' => $users,
+            'minutesLocked' => $users->getCollection()->mapWithKeys(
+                fn (User $user) => [$user->id => SignInLimits::minutesLockedFor($user)]
+            ),
             'totalUsers' => (int) $roleCounts->sum(),
             'adminUsers' => (int) ($roleCounts['admin'] ?? 0),
             'regularUsers' => (int) ($roleCounts['user'] ?? 0),

@@ -24,11 +24,13 @@
 
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import express from 'express';
 import session from 'express-session';
 import dotenv from 'dotenv';
 
 import { authenticateLocalUser } from './db.js';
+import { tooManyWrong, countWrong } from './guess-limit.js';
 
 dotenv.config();
 
@@ -50,8 +52,24 @@ const CAS_PUBLIC_URL = (process.env.CAS_PUBLIC_URL || CAS_BASE_URL).replace(/\/+
 const CAS_CLIENT_ID = process.env.CAS_CLIENT_ID || 'vue-sample-app';
 const CAS_CLIENT_SECRET = process.env.CAS_CLIENT_SECRET || '';
 const IS_PROD = process.env.NODE_ENV === 'production';
-const SESSION_SECRET =
-  process.env.SESSION_SECRET || 'dev-only-insecure-session-secret-change-me';
+
+// The secret proves that a session cookie comes from this app. A published value
+// proves nothing, so there is no default, and the two values that earlier
+// versions of this sample published do not count.
+function sessionSecret() {
+  const configured = process.env.SESSION_SECRET;
+  const published = [
+    'dev-only-insecure-session-secret-change-me',
+    'replace-with-a-long-random-string',
+  ];
+  if (configured && !published.includes(configured)) return configured;
+
+  console.warn(
+    '[server] SESSION_SECRET is missing or still the example value: using a random one. ' +
+      'Set it if you run several instances or use a session store.',
+  );
+  return randomBytes(32).toString('hex');
+}
 
 if (!CAS_CLIENT_SECRET) {
   console.warn(
@@ -61,6 +79,9 @@ if (!CAS_CLIENT_SECRET) {
 }
 
 const app = express();
+// Reverse proxies tell the visitor's address, and whether the visitor uses https.
+// Without a proxy, anybody could make up these headers.
+app.set('trust proxy', Number(process.env.TRUST_PROXY) || 0);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
@@ -75,13 +96,13 @@ app.use(express.urlencoded({ extended: true }));
 app.use(
   session({
     name: 'app.sid',
-    secret: SESSION_SECRET,
+    secret: sessionSecret(),
     resave: false,
     saveUninitialized: false,
     cookie: {
       httpOnly: true,
       sameSite: 'lax',
-      secure: IS_PROD,
+      secure: 'auto', // over https only, except when the visitor uses plain http
       maxAge: 1000 * 60 * 60 * 8, // 8 hours
     },
   }),
@@ -108,6 +129,8 @@ app.post('/api/auth/validate', async (req, res) => {
     const casResponse = await fetch(`${CAS_BASE_URL}/api/validate-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      redirect: 'error', // the secret goes to CAS_BASE_URL only
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         token,
         client_id: CAS_CLIENT_ID,
@@ -115,25 +138,23 @@ app.post('/api/auth/validate', async (req, res) => {
       }),
     });
 
-    // On failure the CAS server returns 401 { error }.
-    if (!casResponse.ok) {
-      const detail = await casResponse.json().catch(() => ({}));
+    // Success: 200 { valid: true, user: { id, username, email }, expires_at }.
+    // Failure: 401 { error }.
+    const data = await casResponse.json().catch(() => ({}));
+
+    if (casResponse.status !== 200 || data.valid !== true || !data.user?.id || !data.user.username) {
       return res
-        .status(casResponse.status === 401 ? 401 : 502)
-        .json({ error: detail.error || 'Token validation failed.' });
-    }
-
-    // On success: { valid: true, user: { id, username, email }, expires_at }.
-    const data = await casResponse.json();
-
-    if (!data.valid || !data.user) {
-      return res.status(401).json({ error: 'Token is not valid.' });
+        .status(casResponse.ok || casResponse.status === 401 ? 401 : 502)
+        .json({ error: data.error || 'Token validation failed.' });
     }
 
     // Return the shape the SDK expects: `{ user }`.
     return res.json({ user: data.user, expires_at: data.expires_at });
   } catch (err) {
-    console.error('[server] CAS validation error:', err);
+    console.error(
+      '[server] CAS validation error:',
+      err.cause?.code || err.cause?.message || err.name,
+    );
     return res.status(502).json({ error: 'Unable to reach the CAS server.' });
   }
 });
@@ -169,8 +190,10 @@ app.get('/api/auth/config', (_req, res) => {
 //
 // We detect the validation call by the presence of the `client_validation`
 // field (and treat an `Accept: application/json` request as an API caller too).
+//
+// After too many wrong passwords, both get a 429 for a while, see guess-limit.js.
 // -----------------------------------------------------------------------------
-app.post('/login', (req, res) => {
+app.post('/login', (req, res, next) => {
   const body = req.body || {};
   const { username, password } = body;
 
@@ -185,37 +208,45 @@ app.post('/login', (req, res) => {
     (req.get('accept') || '').includes('application/json') ||
     req.is('application/json');
 
-  const user = authenticateLocalUser(username, password);
+  const blocked = tooManyWrong(username, req.ip);
+  const user = blocked ? null : authenticateLocalUser(username, password);
+  if (!user && !blocked) countWrong(username, req.ip);
+  const refused = blocked ? 429 : 401;
 
   // --- (B) CAS link-validation contract: NO session is created. -----------
   if (isValidationCall) {
     if (user) {
       return res.status(200).json({ success: true });
     }
-    return res.status(401).json({ success: false });
+    return res.status(refused).json({ success: false });
   }
 
   // --- (A) Browser login. -------------------------------------------------
   if (!user) {
+    const error = blocked
+      ? 'Too many wrong passwords. Please try again in 15 minutes.'
+      : 'Invalid username or password.';
     if (wantsJson) {
-      return res
-        .status(401)
-        .json({ success: false, error: 'Invalid username or password.' });
+      return res.status(refused).json({ success: false, error });
     }
     // Non-JSON fallback (no JS / direct form post): re-render with an error.
-    return res
-      .status(401)
-      .send(renderLoginError('Invalid username or password.'));
+    return res.status(refused).send(renderLoginError(error));
   }
 
-  // Establish the app's own local session.
-  req.session.user = user;
+  // Establish the app's own local session under a NEW session id. Otherwise
+  // somebody who planted the old id in the visitor's browser would share the
+  // signed-in session.
+  return req.session.regenerate((err) => {
+    if (err) return next(err);
 
-  if (wantsJson) {
-    return res.json({ success: true, user });
-  }
-  // Non-JS fallback: redirect to the SPA home/dashboard.
-  return res.redirect('/dashboard');
+    req.session.user = user;
+
+    if (wantsJson) {
+      return res.json({ success: true, user });
+    }
+    // Non-JS fallback: redirect to the SPA home/dashboard.
+    return res.redirect('/dashboard');
+  });
 });
 
 // Who is signed in via the LOCAL session (used by the SPA to hydrate state).

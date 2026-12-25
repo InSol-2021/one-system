@@ -21,6 +21,7 @@
  */
 
 import React, { useEffect } from 'react';
+import { currentPage, rememberPage } from '../addresses.js';
 import { useCasAuthContext } from '../CasProvider.js';
 
 /** Props for {@link CasProtectedRoute}. */
@@ -29,7 +30,8 @@ export interface CasProtectedRouteProps {
 
   /**
    * Optional list of required roles.  The user must possess **all** of
-   * these roles to see the content.
+   * these roles to see the content.  The CAS server sends no roles, so this
+   * refuses everybody unless your app adds `roles` to the user in the session.
    */
   roles?: string[];
 
@@ -68,10 +70,11 @@ export function CasProtectedRoute({
 
   useEffect(() => {
     if (!isLoading && !isAuthenticated) {
+      rememberPage(currentPage());
       if (redirectTo) {
         window.location.href = redirectTo;
       } else {
-        login(window.location.pathname + window.location.search);
+        login(currentPage());
       }
     }
   }, [isLoading, isAuthenticated, login, redirectTo]);

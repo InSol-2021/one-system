@@ -116,7 +116,17 @@
                                     </div>
                                 </div>
                                 <div>
-                                    <div class="text-sm font-medium text-[var(--color-ink)]">{{ $user->username }}</div>
+                                    <div class="flex items-center gap-2 text-sm font-medium text-[var(--color-ink)]">
+                                        {{ $user->username }}
+                                        @unless($user->is_active)
+                                            <span class="os-badge">Inactive</span>
+                                        @endunless
+                                        @if($minutesLocked[$user->id])
+                                            <span class="os-badge" title="Too many wrong passwords or codes. Ends in {{ $minutesLocked[$user->id] }} minute(s).">
+                                                <i class="fa-solid fa-lock"></i> Locked
+                                            </span>
+                                        @endif
+                                    </div>
                                     @if($user->first_name || $user->last_name)
                                         <div class="text-sm text-[var(--color-muted)]">{{ trim($user->first_name . ' ' . $user->last_name) }}</div>
                                     @endif
@@ -142,18 +152,44 @@
                         </td>
                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
                             <div class="flex items-center gap-2">
-                                <button wire:click="openEditModal({{ $user->id }})"
-                                        wire:loading.attr="disabled"
-                                        class="os-btn os-btn-ghost px-2.5 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
-                                    <i class="fa-solid fa-pen-to-square"></i>
-                                    Edit
-                                </button>
-                                <button wire:click="openDeleteModal({{ $user->id }})"
-                                        wire:loading.attr="disabled"
-                                        class="os-btn os-btn-ghost px-2.5 py-1.5 text-[var(--color-danger)] hover:text-[var(--color-danger)] disabled:opacity-50 disabled:cursor-not-allowed">
-                                    <i class="fa-solid fa-trash"></i>
-                                    Delete
-                                </button>
+                                @if($user->is(auth()->user()))
+                                    <a href="{{ route('admin.profile.livewire') }}" class="os-btn os-btn-ghost px-2.5 py-1.5">
+                                        <i class="fa-solid fa-user"></i>
+                                        My profile
+                                    </a>
+                                @else
+                                    <button wire:click="openEditModal({{ $user->id }})"
+                                            wire:loading.attr="disabled"
+                                            class="os-btn os-btn-ghost px-2.5 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <i class="fa-solid fa-pen-to-square"></i>
+                                        Edit
+                                    </button>
+                                @endif
+                                @if($minutesLocked[$user->id])
+                                    <button wire:click="unlock({{ $user->id }})"
+                                            wire:loading.attr="disabled"
+                                            class="os-btn os-btn-ghost px-2.5 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <i class="fa-solid fa-lock-open"></i>
+                                        Unlock
+                                    </button>
+                                @endif
+                                @if($user->two_factor_enabled && ! $user->is(auth()->user()))
+                                    <button wire:click="resetTwoFactor({{ $user->id }})"
+                                            wire:confirm="Turn off two-factor authentication for {{ $user->username }}? Do this only after you have checked who is asking."
+                                            wire:loading.attr="disabled"
+                                            class="os-btn os-btn-ghost px-2.5 py-1.5 disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <i class="fa-solid fa-mobile-screen"></i>
+                                        Reset 2FA
+                                    </button>
+                                @endif
+                                @unless($user->is(auth()->user()))
+                                    <button wire:click="openDeleteModal({{ $user->id }})"
+                                            wire:loading.attr="disabled"
+                                            class="os-btn os-btn-ghost px-2.5 py-1.5 text-[var(--color-danger)] hover:text-[var(--color-danger)] disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <i class="fa-solid fa-trash"></i>
+                                        Delete
+                                    </button>
+                                @endunless
                             </div>
                         </td>
                     </tr>
@@ -184,8 +220,8 @@
     @endif
 
     @if($showCreateModal)
-    <div class="fixed inset-0 bg-[var(--color-ink)]/50 z-50 flex items-center justify-center p-4" wire:click="closeModals">
-        <div class="os-card w-full max-w-md relative shadow-[var(--shadow-lg)]" onclick="event.stopPropagation()">
+    <div class="fixed inset-0 bg-[var(--color-ink)]/50 z-50 flex items-center justify-center p-4" wire:click.self="closeModals">
+        <div class="os-card w-full max-w-md relative shadow-[var(--shadow-lg)]">
             <!-- Loading Overlay -->
             <div wire:loading wire:target="createUser" class="absolute inset-0 bg-[var(--color-surface)]/90 flex items-center justify-center rounded-[var(--radius-lg)] z-10">
                 <div class="flex items-center gap-2">
@@ -246,7 +282,7 @@
                                 <i class="fa-regular" :class="show ? 'fa-eye-slash' : 'fa-eye'"></i>
                             </button>
                         </div>
-                        <p class="mt-1 text-xs text-[var(--color-muted)]">At least 8 characters with upper- and lowercase letters, a number and a symbol.</p>
+                        <p class="mt-1 text-xs text-[var(--color-muted)]">At least 8 characters with upper- and lowercase letters, a number and a symbol. Common words and names are refused, also with a few characters added.</p>
                         @error('password') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                     </div>
 
@@ -282,8 +318,8 @@
     @endif
 
     @if($showEditModal)
-        <div class="fixed inset-0 bg-[var(--color-ink)]/50 overflow-y-auto h-full w-full z-50 p-4" wire:click="closeModals">
-            <div class="os-card w-full max-w-md mx-auto mt-20 relative shadow-[var(--shadow-lg)]" onclick="event.stopPropagation()">
+        <div class="fixed inset-0 bg-[var(--color-ink)]/50 overflow-y-auto h-full w-full z-50 p-4" wire:click.self="closeModals">
+            <div class="os-card w-full max-w-md mx-auto mt-20 relative shadow-[var(--shadow-lg)]">
                 <!-- Loading Overlay -->
                 <div wire:loading wire:target="updateUser" class="absolute inset-0 bg-[var(--color-surface)]/90 flex items-center justify-center rounded-[var(--radius-lg)] z-10">
                     <div class="flex items-center gap-2">
@@ -335,6 +371,19 @@
                             @error('role') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
 
+                        <div>
+                            <label class="flex items-center gap-2.5 text-sm text-[var(--color-ink-2)]" for="edit-active">
+                                <input id="edit-active" type="checkbox" wire:model="isActive"
+                                       class="h-4 w-4 rounded border-[var(--color-line-strong)] text-[var(--color-accent)] focus:ring-[var(--color-accent)]">
+                                Active
+                            </label>
+                            <p class="mt-1 text-xs text-[var(--color-muted)]">An inactive account cannot sign in here or, through One System, anywhere else. It is signed out of One System at once.</p>
+                            @if ($registeredItself)
+                                <p class="os-alert os-alert-warning mt-2 text-xs">This person registered here without an invitation. Nobody has checked the name or the address, and applications will trust both. Make sure that they belong to this person before you switch the account on.</p>
+                            @endif
+                            @error('isActive') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
+                        </div>
+
                         <div x-data="{ show: false }">
                         <label class="os-label" for="edit-password">New password (leave blank to keep current)</label>
                         <div class="relative">
@@ -344,7 +393,7 @@
                                 <i class="fa-regular" :class="show ? 'fa-eye-slash' : 'fa-eye'"></i>
                             </button>
                         </div>
-                        <p class="mt-1 text-xs text-[var(--color-muted)]">At least 8 characters with upper- and lowercase letters, a number and a symbol.</p>
+                        <p class="mt-1 text-xs text-[var(--color-muted)]">At least 8 characters with upper- and lowercase letters, a number and a symbol. Common words and names are refused, also with a few characters added.</p>
                             @error('password') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
 
@@ -374,8 +423,8 @@
     @endif
 
     @if($showDeleteModal)
-        <div class="fixed inset-0 bg-[var(--color-ink)]/50 overflow-y-auto h-full w-full z-50 p-4" wire:click="closeModals">
-            <div class="os-card w-full max-w-md mx-auto mt-20 relative shadow-[var(--shadow-lg)]" onclick="event.stopPropagation()">
+        <div class="fixed inset-0 bg-[var(--color-ink)]/50 overflow-y-auto h-full w-full z-50 p-4" wire:click.self="closeModals">
+            <div class="os-card w-full max-w-md mx-auto mt-20 relative shadow-[var(--shadow-lg)]">
                 <!-- Loading Overlay -->
                 <div wire:loading wire:target="deleteUser" class="absolute inset-0 bg-[var(--color-surface)]/90 flex items-center justify-center rounded-[var(--radius-lg)] z-10">
                     <div class="flex items-center gap-2">

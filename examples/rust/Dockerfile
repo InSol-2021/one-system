@@ -12,7 +12,8 @@
 # ---------------------------------------------------------------------------
 # Stage 1 — build a static-ish release binary.
 # ---------------------------------------------------------------------------
-FROM rust:1-slim AS builder
+# The same Debian version as below, or the program may not start.
+FROM rust:1-slim-bookworm AS builder
 
 WORKDIR /build
 

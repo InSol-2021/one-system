@@ -292,7 +292,7 @@ class DocumentationController extends Controller
                     'POST /api/sso/token' => 'Generate SSO authentication token',
                     'POST /api/validate-token' => 'Validate and consume an SSO token',
                     'GET /api/user' => 'Get authenticated user information',
-                    'POST /api/logout' => 'Logout and invalidate session'
+                    'POST /api/logout' => 'End the session of this browser'
                 ]
             ],
             'authentication' => [
@@ -301,7 +301,7 @@ class DocumentationController extends Controller
                 'endpoints' => [
                     'POST /api/login' => 'User login with credentials',
                     'POST /api/register' => 'User registration',
-                    'POST /api/logout' => 'User logout'
+                    'POST /api/logout' => 'End the session of this browser'
                 ]
             ],
             'sso' => [
@@ -309,8 +309,7 @@ class DocumentationController extends Controller
                 'description' => 'Single Sign-On API endpoints',
                 'endpoints' => [
                     'POST /api/sso/token' => 'Generate SSO token with client credentials',
-                    'POST /api/validate-token' => 'Validate and consume an SSO token',
-                    'GET /auth/sso/callback' => 'SSO callback handler'
+                    'POST /api/validate-token' => 'Validate and consume an SSO token'
                 ]
             ]
         ];

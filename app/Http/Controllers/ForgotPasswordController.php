@@ -2,19 +2,16 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\SMTP;
-use PHPMailer\PHPMailer\Exception;
 use App\Models\AuditLog;
 use App\Models\SecuritySetting;
 use App\Models\User;
 use App\Rules\PasswordComplexity;
+use App\Services\SystemMailer;
+use App\Support\SignInLimits;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 
 class ForgotPasswordController extends Controller
 {
@@ -23,104 +20,71 @@ class ForgotPasswordController extends Controller
         return view('auth.forgot-password');
     }
 
-    public function sendResetLink(Request $request)
+    public function sendResetLink(Request $request, SystemMailer $mailer)
     {
         $request->validate([
-            'email' => 'required|email|max:255'
+            'email' => 'required|email|max:255',
         ]);
 
-        $email = mb_strtolower(trim($request->email));
-
         $settings = SecuritySetting::current();
-        if (!$settings->enable_forgot_password) {
+
+        if (! $settings->enable_forgot_password) {
             return back()->withErrors(['email' => 'Password reset is currently disabled.']);
         }
 
-        $user = User::where('is_active', true)->whereRaw('LOWER(email) = ?', [$email])->first();
-
-        if (!$user) {
-            return back()->with('message', 'If an account with that email exists, a password reset link has been sent.');
+        if (! $mailer->isConfigured()) {
+            return back()->withErrors(['email' => 'This system cannot send email yet. Please ask your administrator to reset your password.']);
         }
 
-        $recentAttempts = DB::table('cas_admin.password_resets')
-            ->where('email', $email)
-            ->where('created_at', '>', now()->subMinutes(5))
-            ->count();
+        $email = mb_strtolower(trim($request->email));
 
-        if ($recentAttempts >= 3) {
-            return back()->withErrors(['email' => 'Too many reset attempts. Please wait 5 minutes before trying again.']);
-        }
+        // Runs after the reply is sent. Neither the wording nor the time it
+        // takes may tell whether an account with this address exists.
+        defer(fn () => $this->mailResetLink($mailer, $email, $settings));
 
-        $token = Str::random(64);
-        $expiresAt = now()->addMinutes($settings->password_reset_expiry ?? 60);
-
-        DB::table('cas_admin.password_resets')->insert([
-            'email' => $email,
-            'token' => Hash::make($token),
-            'expires_at' => $expiresAt,
-            'created_at' => now()
-        ]);
-
-        try {
-            $this->sendResetEmail($user, $token, $settings);
-            return back()->with('message', 'If an account with that email exists, a password reset link has been sent.');
-        } catch (\Throwable $e) {
-            Log::error('Password reset email failed', ['error' => $e->getMessage()]);
-
-            return back()->withErrors(['email' => 'Failed to send reset email. Please contact administrator.']);
-        }
+        return back()->with('message', 'If an account with that email exists, a password reset link has been sent.');
     }
 
     public function showResetForm(Request $request, $token)
     {
-        return view('auth.reset-password', ['token' => $token, 'email' => $request->email]);
+        $email = $request->query('email');
+
+        return view('auth.reset-password', ['token' => $token, 'email' => is_string($email) ? $email : '']);
     }
 
     public function resetPassword(Request $request)
     {
         $request->validate([
-            'token' => 'required',
+            'token' => 'required|string|max:255',
             'email' => 'required|email|max:255',
             'password' => ['required', 'string', 'max:255', 'confirmed', new PasswordComplexity()],
         ]);
 
         $email = mb_strtolower(trim($request->email));
 
-        $resetRecords = DB::table('cas_admin.password_resets')
+        $validToken = SecuritySetting::current()->enable_forgot_password && DB::table('cas_admin.password_resets')
             ->where('email', $email)
+            ->where('token', $this->hashToken($request->token))
             ->where('expires_at', '>', now())
-            ->where('used_at', null)
-            ->get();
+            ->whereNull('used_at')
+            ->exists();
 
-        $validToken = null;
-        foreach ($resetRecords as $record) {
-            if (Hash::check($request->token, $record->token)) {
-                $validToken = $record;
-                break;
-            }
-        }
-
-        if (!$validToken) {
-            return back()->withErrors(['email' => 'This password reset token is invalid or has expired.']);
-        }
-
-        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $user = $validToken ? $this->findByEmail($email) : null;
 
         if (! $user) {
             return back()->withErrors(['email' => 'This password reset token is invalid or has expired.']);
         }
 
-        $user->forceFill([
-            'password' => Hash::make($request->password),
-            'password_changed_at' => now(),
-            // Sign out "remember me" sessions everywhere.
-            'remember_token' => Str::random(60),
-        ])->save();
+        // Only now: the reply would tell others whether they guessed the user name.
+        $request->validate(['password' => [new PasswordComplexity($user)]]);
 
-        // Tokens are single-use: drop every outstanding token for this email.
-        DB::table('cas_admin.password_resets')
-            ->where('email', $email)
-            ->delete();
+        // A new password also ends every other session and "remember me" sign-in
+        // of this user, see AuthenticateSession, and all open reset links, see User.
+        $user->update([
+            'password' => $request->password,
+            'password_changed_at' => now(),
+        ]);
+        SignInLimits::unlockPassword($user);
 
         AuditLog::record([
             'user_id' => $user->id,
@@ -128,110 +92,81 @@ class ForgotPasswordController extends Controller
             'action' => 'password_reset_completed',
             'description' => "Password reset completed for {$user->username}",
             'success' => true,
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
         ]);
 
         return redirect('/auth/login')->with('message', 'Your password has been reset successfully. Please log in with your new password.');
     }
 
-    private function sendResetEmail($user, $token, $settings)
+    /**
+     * A fast hash is enough for a long random token. A slow one would let the
+     * reply time show whether a reset is pending for an address.
+     */
+    private function hashToken(#[\SensitiveParameter] string $token): string
     {
-        $resetUrl = url('/auth/reset-password/' . $token . '?email=' . urlencode($user->email));
-        $expiryMinutes = $settings->password_reset_expiry ?? 60;
+        return hash('sha256', $token);
+    }
 
-        // No SMTP configured in Security settings: use the app mailer (.env MAIL_*).
-        if (empty($settings->smtp_host ?? null)) {
-            Mail::html($this->getEmailTemplate($user, $resetUrl, $expiryMinutes), function ($message) use ($user) {
-                $message->to($user->email, $user->username)
-                    ->subject('Password Reset Request - CAS System');
-            });
+    /**
+     * Nobody when several accounts have the address, which earlier versions
+     * allowed in different capitals. A link must not open the account of another.
+     */
+    private function findByEmail(string $email): ?User
+    {
+        $users = User::active()->whereRaw('LOWER(email) = ?', [$email])->get();
 
+        return $users->containsOneItem() ? $users->first() : null;
+    }
+
+    private function mailResetLink(SystemMailer $mailer, string $email, object $settings): void
+    {
+        $user = $this->findByEmail($email);
+
+        if (! $user) {
             return;
         }
 
-        $mail = new PHPMailer(true);
+        $recentRequests = DB::table('cas_admin.password_resets')
+            ->where('email', $email)
+            ->where('created_at', '>', now()->subHour())
+            ->count();
+
+        if ($recentRequests >= $settings->max_reset_attempts) {
+            return;
+        }
+
+        $token = Str::random(64);
+
+        $id = DB::table('cas_admin.password_resets')->insertGetId([
+            'email' => $email,
+            'token' => $this->hashToken($token),
+            'expires_at' => now()->addMinutes($settings->password_reset_expiry),
+            'created_at' => now(),
+        ]);
+
+        AuditLog::record([
+            'user_id' => $user->id,
+            'event_type' => 'password_reset',
+            'action' => 'password_reset_requested',
+            'description' => "Password reset requested for {$user->username}",
+            'success' => true,
+        ]);
 
         try {
-            $mail->isSMTP();
-            $mail->Host = $settings->smtp_host;
-            $mail->SMTPAuth = true;
-            $mail->Username = $settings->smtp_username;
-            $mail->Password = $settings->smtp_password;
-            $mail->SMTPSecure = $settings->smtp_encryption === 'ssl' ? PHPMailer::ENCRYPTION_SMTPS : PHPMailer::ENCRYPTION_STARTTLS;
-            $mail->Port = $settings->smtp_port;
-
-            $mail->setFrom($settings->from_email, $settings->from_name);
-            $mail->addAddress($user->email, $user->username);
-
-            $mail->isHTML(true);
-            $mail->Subject = 'Password Reset Request - CAS System';
-
-            $mail->Body = $this->getEmailTemplate($user, $resetUrl, $expiryMinutes);
-            $mail->AltBody = "Hello {$user->username},\n\nYou have requested a password reset for your CAS account.\n\nClick the following link to reset your password:\n{$resetUrl}\n\nThis link will expire in {$expiryMinutes} minutes.\n\nIf you did not request this reset, please ignore this email.\n\nBest regards,\nCAS System";
-
-            $mail->send();
-        } catch (Exception $e) {
-            throw new \Exception("Mailer Error: {$mail->ErrorInfo}");
+            $mailer->sendLink(
+                $user->email,
+                $user->username,
+                'Reset your password',
+                [
+                    'Somebody asked to reset the password of your account.',
+                    "If that was you, open the link below within {$settings->password_reset_expiry} minutes. If not, ignore this message: your password stays the same.",
+                ],
+                'Reset password',
+                route('password.reset', ['token' => $token, 'email' => $user->email], absolute: false)
+            );
+        } catch (\Throwable $e) {
+            Log::error('Password reset email failed', ['error' => $e->getMessage()]);
+            // It must not count as one of the few messages allowed in an hour.
+            DB::table('cas_admin.password_resets')->delete($id);
         }
-    }
-
-    private function getEmailTemplate($user, $resetUrl, $expiryMinutes)
-    {
-        $username = e($user->username);
-        $resetUrl = e($resetUrl);
-        $expiryMinutes = (int) $expiryMinutes;
-
-        return "
-        <!DOCTYPE html>
-        <html>
-        <head>
-            <meta charset='utf-8'>
-            <meta name='viewport' content='width=device-width, initial-scale=1'>
-            <title>Password Reset</title>
-            <style>
-                body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
-                .container { max-width: 600px; margin: 0 auto; padding: 20px; }
-                .header { background: #1e40af; color: white; padding: 30px; text-align: center; border-radius: 8px 8px 0 0; }
-                .content { background: #f9fafb; padding: 30px; border-radius: 0 0 8px 8px; }
-                .button { display: inline-block; background: #1e40af; color: white; padding: 12px 30px; text-decoration: none; border-radius: 6px; margin: 20px 0; }
-                .footer { text-align: center; color: #666; font-size: 14px; margin-top: 20px; }
-                .warning { background: #fef3c7; border: 1px solid #f59e0b; padding: 15px; border-radius: 6px; margin: 20px 0; }
-            </style>
-        </head>
-        <body>
-            <div class='container'>
-                <div class='header'>
-                    <h1>🔐 Password Reset Request</h1>
-                </div>
-                <div class='content'>
-                    <h2>Hello {$username},</h2>
-                    <p>You have requested a password reset for your CAS System account.</p>
-                    <p>Click the button below to reset your password:</p>
-                    <a href='{$resetUrl}' class='button'>Reset Password</a>
-                    <div class='warning'>
-                        <strong>⚠️ Important:</strong>
-                        <ul>
-                            <li>This link will expire in <strong>{$expiryMinutes} minutes</strong></li>
-                            <li>If you did not request this reset, please ignore this email</li>
-                            <li>Never share this link with anyone</li>
-                        </ul>
-                    </div>
-                    <p>If the button doesn't work, copy and paste this link into your browser:</p>
-                    <p style='word-break: break-all; background: #e5e7eb; padding: 10px; border-radius: 4px; font-family: monospace;'>{$resetUrl}</p>
-                </div>
-                <div class='footer'>
-                    <p>This email was sent by CAS System. If you have any questions, please contact your administrator.</p>
-                </div>
-            </div>
-        </body>
-        </html>";
-    }
-
-    public function cleanupExpiredTokens()
-    {
-        DB::table('cas_admin.password_resets')
-            ->where('expires_at', '<', now())
-            ->delete();
     }
 }

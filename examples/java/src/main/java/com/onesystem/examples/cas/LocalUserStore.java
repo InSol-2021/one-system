@@ -8,6 +8,7 @@ import javax.annotation.PostConstruct;
 import java.security.SecureRandom;
 import java.security.spec.KeySpec;
 import java.util.Base64;
+import java.util.UUID;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
@@ -31,6 +32,10 @@ public class LocalUserStore {
     private static final int KEY_LENGTH_BITS = 256;
     private static final int SALT_BYTES = 16;
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    // For unknown names, so that their check takes as long as any other. Otherwise the
+    // reply time tells who has an account.
+    private static final String NOBODYS_HASH = hashPassword(UUID.randomUUID().toString());
 
     private final JdbcTemplate jdbc;
 
@@ -82,7 +87,7 @@ public class LocalUserStore {
                     "SELECT password_hash FROM users WHERE username = ?",
                     String.class, username);
         } catch (EmptyResultDataAccessException e) {
-            return false; // no such user
+            stored = NOBODYS_HASH; // no such user
         }
         return verifyHash(password, stored);
     }

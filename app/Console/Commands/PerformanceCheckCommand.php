@@ -89,14 +89,14 @@ class PerformanceCheckCommand extends Command
         $stats = DB::select("
             SELECT 
                 schemaname,
-                tablename,
-                pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) as size,
+                relname AS tablename,
+                pg_size_pretty(pg_total_relation_size(relid)) as size,
                 n_tup_ins as inserts,
                 n_tup_upd as updates,
                 n_tup_del as deletes
             FROM pg_stat_user_tables 
             WHERE schemaname IN ('cas_user', 'cas_admin', 'cas_audit')
-            ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC
+            ORDER BY pg_total_relation_size(relid) DESC
         ");
         
         foreach ($stats as $stat) {

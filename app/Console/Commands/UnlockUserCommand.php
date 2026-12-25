@@ -2,76 +2,43 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
+use App\Models\AuditLog;
 use App\Models\User;
-use Illuminate\Support\Facades\DB;
+use App\Support\SignInLimits;
+use Illuminate\Console\Command;
 
 class UnlockUserCommand extends Command
 {
     protected $signature = 'cas:unlock-user {email : The email address of the user to unlock}';
-    protected $description = 'Reset account lockout and clear failed login attempts';
+    protected $description = 'End the lock that follows repeated wrong passwords';
 
-    public function handle()
+    public function handle(): int
     {
-        $email = $this->argument('email');
-        
-        try {
-            // Find user by email
-            $user = User::where('email', $email)->first();
-            
-            if (!$user) {
-                $this->error("User not found: {$email}");
-                return 1;
-            }
-            
-            $this->info("Unlocking account for: {$email}");
-            
-            // Clear any lockout flags (if implemented)
-            // For now, we'll activate the user if they're inactive
-            if (!$user->is_active) {
-                $user->update(['is_active' => true]);
-                $this->line("✓ Account activated");
-            }
-            
-            // Clear recent failed login attempts by adding a successful unlock audit log
-            DB::table('cas_audit.audit_logs')
-                ->insert([
-                    'user_id' => $user->id,
-                    'client_system_id' => null,
-                    'event_type' => 'admin_action',
-                    'action' => 'account_unlocked',
-                    'description' => 'Account unlocked via artisan command',
-                    'success' => true,
-                    'details' => json_encode([
-                        'admin_action' => true,
-                        'unlocked_by' => 'artisan_command',
-                        'reason' => 'Manual unlock via cas:unlock-user command'
-                    ]),
-                    'ip_address' => '127.0.0.1',
-                    'user_agent' => 'Laravel Artisan',
-                    'created_at' => now(),
-                    'updated_at' => now()
-                ]);
-            
-            $this->line("✓ Failed login attempts cleared");
-            $this->line("✓ Unlock event logged to audit trail");
-            
-            // Check current status
-            $recentFailedLogins = DB::table('cas_audit.audit_logs')
-                ->where('user_id', $user->id)
-                ->where('action', 'login_failed')
-                ->where('created_at', '>=', now()->subHour())
-                ->count();
-            
-            $this->info("Account unlocked successfully!");
-            $this->line("Status: " . ($user->is_active ? 'Active' : 'Inactive'));
-            $this->line("Recent failed attempts: {$recentFailedLogins}");
-            
-            return 0;
-            
-        } catch (\Exception $e) {
-            $this->error("Error unlocking user: " . $e->getMessage());
-            return 1;
+        $user = User::whereRaw('LOWER(email) = ?', [mb_strtolower($this->argument('email'))])->first();
+
+        if (! $user) {
+            $this->error("User not found: {$this->argument('email')}");
+
+            return self::FAILURE;
         }
+
+        SignInLimits::unlock($user);
+
+        AuditLog::record([
+            'event_type' => 'admin_action',
+            'action' => 'unlock_user',
+            'description' => "Unlocked user {$user->username} from the command line",
+            'details' => ['username' => $user->username, 'subject_user_id' => $user->id],
+            'success' => true,
+        ]);
+
+        $this->info("{$user->username} can try to sign in again.");
+
+        if (! $user->is_active) {
+            // Somebody switched this account off on purpose.
+            $this->warn('The account is inactive. An administrator can activate it on the Users page.');
+        }
+
+        return self::SUCCESS;
     }
 }

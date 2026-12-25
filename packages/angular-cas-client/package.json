@@ -7,7 +7,7 @@
   "scripts": {
     "build": "ngc",
     "lint": "eslint src/**/*.ts",
-    "test": "ng test"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/*.test.mjs\""
   },
   "keywords": [
     "angular",

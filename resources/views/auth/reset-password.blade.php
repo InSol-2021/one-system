@@ -6,13 +6,17 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Reset password — One System</title>
 
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=ibm-plex-sans:400,500,600,700|ibm-plex-mono:400,500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
-
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
-    <script>
+    <script nonce="{{ Vite::cspNonce() }}">
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('password').addEventListener('input', () => {
+                checkPasswordStrength();
+                checkPasswordMatch();
+            });
+            document.getElementById('password_confirmation').addEventListener('input', checkPasswordMatch);
+        });
+
         function checkPasswordStrength() {
             const password = document.getElementById('password').value;
             const strengthIndicator = document.getElementById('password-strength');
@@ -105,7 +109,7 @@
             <form class="space-y-5" action="{{ route('password.update') }}" method="POST">
                 @csrf
                 <input type="hidden" name="token" value="{{ $token }}">
-                <input type="hidden" name="email" value="{{ request('email') }}">
+                <input type="hidden" name="email" value="{{ $email }}">
 
                 @if($errors->any())
                     <div class="os-alert os-alert-danger">
@@ -120,14 +124,13 @@
 
                 <div>
                     <label for="email" class="os-label">Email address</label>
-                    <input id="email" name="email" type="email" required value="{{ request('email') }}" readonly
+                    <input id="email" name="email" type="email" required value="{{ $email }}" readonly
                            class="os-input bg-[var(--color-surface-2)] text-[var(--color-muted)] cursor-not-allowed">
                 </div>
 
                 <div>
                     <label for="password" class="os-label">New password</label>
                     <input id="password" name="password" type="password" required
-                           oninput="checkPasswordStrength(); checkPasswordMatch();"
                            class="os-input"
                            placeholder="Enter your new password">
                     <div class="mt-2.5">
@@ -141,7 +144,6 @@
                 <div>
                     <label for="password_confirmation" class="os-label">Confirm new password</label>
                     <input id="password_confirmation" name="password_confirmation" type="password" required
-                           oninput="checkPasswordMatch();"
                            class="os-input"
                            placeholder="Confirm your new password">
                     <p id="password-match" class="mt-1.5 text-xs"></p>
@@ -157,6 +159,7 @@
                                 <li>Contains uppercase and lowercase letters</li>
                                 <li>Contains at least one number</li>
                                 <li>Contains at least one special character</li>
+                                <li>Not a common word or a name with a few characters added</li>
                             </ul>
                         </div>
                     </div>

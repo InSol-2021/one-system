@@ -13,13 +13,24 @@ import Link from 'next/link';
 
 export const dynamic = 'force-dynamic';
 
+/** What to say for `?error=…`. The first two codes come from /api/login. */
+function messageFor(error: string): string {
+  switch (error) {
+    case 'invalid_credentials':
+      return 'Invalid username or password. Please try again.';
+    case 'too_many_attempts':
+      return 'Too many wrong passwords. Please try again in 15 minutes.';
+    default: // from the CAS callback
+      return 'The SSO login did not work. Please try again.';
+  }
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
   searchParams: Promise<{ error?: string; returnUrl?: string }>;
 }) {
   const { error } = await searchParams;
-  const hasError = typeof error === 'string' && error.length > 0;
 
   return (
     <div className="card auth-card">
@@ -29,9 +40,9 @@ export default async function LoginPage({
         <strong>Single Sign-On</strong> from the top-right of the page.
       </p>
 
-      {hasError ? (
+      {error ? (
         <p className="auth-error" role="alert">
-          Invalid username or password. Please try again.
+          {messageFor(error)}
         </p>
       ) : null}
 

@@ -7,10 +7,10 @@
 // link-validation contract), which validates against the SQLite user store and
 // establishes the app's local server session.
 //
-// On success we ALSO mirror the user into the same sessionStorage keys the CAS
-// SDK uses (`cas_user` + `cas_token`). That way the existing reactive auth UI
-// (nav bar, <CasProtectedView>, route guard) shows "signed in" identically for
-// a local login or a CAS login — a user can sign in EITHER way.
+// On success we ALSO mirror the user into the same sessionStorage key the CAS
+// SDK uses (`cas_user`). That way the existing reactive auth UI (nav bar,
+// <CasProtectedView>, route guard) shows "signed in" identically for a local
+// login or a CAS login — a user can sign in EITHER way.
 // -----------------------------------------------------------------------------
 import { ref } from 'vue';
 
@@ -45,7 +45,8 @@ async function onSubmit() {
     }
 
     // Mirror into the SDK's session storage so the shared reactive auth state
-    // reports "signed in". A sentinel token marks this as a local session.
+    // reports "signed in". Version 1.0.0 of the SDK wants a token there too, so
+    // it gets a placeholder. Later versions do not need it and delete it.
     sessionStorage.setItem('cas_user', JSON.stringify(data.user));
     sessionStorage.setItem('cas_token', 'local-session');
 

@@ -21,9 +21,9 @@
 
         <div class="mt-8 flex flex-wrap justify-center gap-3">
             <a href="{{ route('login') }}" class="os-btn os-btn-primary os-btn-lg">Go to login</a>
-            <button onclick="window.location.reload()" class="os-btn os-btn-secondary os-btn-lg">
+            <a href="{{ request()->isMethod('GET') ? url()->full() : url()->previous() }}" class="os-btn os-btn-secondary os-btn-lg">
                 <i class="fa-solid fa-rotate-right"></i> Try again
-            </button>
+            </a>
         </div>
     </div>
 </section>

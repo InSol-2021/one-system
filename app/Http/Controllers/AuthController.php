@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use App\Models\User;
-use App\Models\AuditLog;
+use App\Exceptions\SsoException;
+use App\Http\Controllers\Concerns\ResumesSso;
 use App\Http\Requests\LoginRequest;
 use App\Http\Requests\RegisterRequest;
 use App\Services\AuthService;
@@ -13,6 +15,8 @@ use App\Services\SsoService;
 
 class AuthController extends Controller
 {
+    use ResumesSso;
+
     private $authService;
     private $ssoService;
 
@@ -24,63 +28,21 @@ class AuthController extends Controller
 
     public function showLogin()
     {
-        if ($this->isUserAuthenticated()) {
+        if (Auth::check()) {
             return $this->redirectToDashboard();
         }
 
         return view('auth.login');
     }
 
-    /**
-     * Check if user is currently authenticated
-     */
-    private function isUserAuthenticated()
-    {
-        if (Auth::check()) {
-            return true;
-        }
-
-        if (session('user_id') && session('username')) {
-            $user = User::where('id', session('user_id'))
-                ->where('is_active', true)
-                ->first();
-
-            if ($user) {
-                Auth::login($user);
-                return true;
-            } else {
-                session()->flush();
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Redirect user to appropriate dashboard based on role
-     */
     private function redirectToDashboard()
     {
-        $user = Auth::user() ?? User::find(session('user_id'));
-
-        if (!$user) {
-            session()->flush();
-            return redirect()->route('login');
-        }
-
-        switch ($user->role) {
-            case 'admin':
-                return redirect()->route('admin.dashboard');
-            case 'user':
-                return redirect()->route('user.dashboard');
-            default:
-                return redirect()->route('user.dashboard');
-        }
+        return redirect()->route(Auth::user()->isAdmin() ? 'admin.dashboard' : 'user.dashboard');
     }
 
     public function login(LoginRequest $request)
     {
-        session()->forget(['2fa_required', 'temp_user_id', 'temp_username', 'temp_role', 'temp_remember']);
+        session()->forget(AuthService::PENDING_2FA);
 
         $result = $this->authService->login(
             $request->input('login'),
@@ -89,14 +51,38 @@ class AuthController extends Controller
             $request->boolean('remember')
         );
 
+        if ($result['status'] === 'locked') {
+            return $this->refuse(
+                $request,
+                423,
+                "Too many failed sign-in attempts. Please try again in {$result['minutes']} minute(s).",
+                ['remaining_minutes' => $result['minutes']]
+            );
+        }
+
+        if ($result['status'] === 'throttled') {
+            return $this->refuse(
+                $request,
+                429,
+                "Too many sign-in attempts. Please try again in {$result['seconds']} seconds.",
+                ['retry_after' => $result['seconds']]
+            );
+        }
+
         if ($result['status'] === '2fa_required') {
-             return redirect()->route('auth.2fa')->with('message', '2FA verification required');
+            return $this->wantsJson($request)
+                ? response()->json([
+                    'error' => 'This account needs a two-factor code. Continue in the browser.',
+                    'two_factor_required' => true,
+                    'two_factor_url' => route('auth.2fa'),
+                ], 403)
+                : redirect()->route('auth.2fa')->with('message', '2FA verification required');
         }
 
         if ($result['status'] === 'success') {
              $user = $result['user'];
              
-             if ($request->expectsJson() || $request->is('api/*')) {
+             if ($this->wantsJson($request)) {
                 return response()->json([
                     'success' => true,
                     'user' => [
@@ -109,74 +95,64 @@ class AuthController extends Controller
                 ]);
             }
 
-            if (session()->has('sso_client_id')) {
-                $clientId = session()->pull('sso_client_id');
-                if (!Auth::check()) {
-                    Auth::login($user);
-                }
-                
-                $ssoResult = $this->ssoService->generateWebSsoToken($user, $clientId, $request);
-
-                if ($ssoResult['status'] === 'success') {
-                    return redirect($ssoResult['redirect_url']);
-                }
-                
-                 return redirect()->route('user.dashboard')->withErrors(['error' => 'SSO Error: ' . ($ssoResult['message'] ?? 'Unknown error')]);
-            }
-
-            return $this->redirectToDashboard();
-        }
-
-        if ($request->expectsJson() || $request->is('api/*')) {
-            return response()->json(['error' => 'Invalid credentials'], 401);
+            return $this->afterSignIn($user, $request);
         }
 
         // One generic message for every credential failure (unknown user,
         // wrong password, inactive account) so accounts cannot be enumerated.
+        return $this->wantsJson($request)
+            ? response()->json(['error' => 'Invalid credentials'], 401)
+            : $this->backToLogin($request, 'Invalid username or password.');
+    }
+
+    private function refuse(Request $request, int $status, string $message, array $details): JsonResponse|RedirectResponse
+    {
+        return $this->wantsJson($request)
+            ? response()->json(['error' => $message] + $details, $status)
+            : $this->backToLogin($request, $message);
+    }
+
+    private function backToLogin(Request $request, string $message): RedirectResponse
+    {
         return redirect()->route('login')
-            ->withErrors(['error' => 'Invalid username or password.'])
+            ->withErrors(['error' => $message])
             ->withInput($request->only('login', 'remember'));
+    }
+
+    private function wantsJson(Request $request): bool
+    {
+        return $request->expectsJson() || $request->is('api/*');
     }
 
     public function register(RegisterRequest $request)
     {
-        // RegisterRequest enforces the strong password, username regex,
-        // uniqueness, and reCAPTCHA rules. Use validated() data only.
-        $validated = $request->validated();
+        // Validated fields only: role and status are never the visitor's choice.
+        $data = $request->validated();
+        $this->authService->register($data);
 
-        $existingUser = User::where('username', $validated['username'])
-            ->orWhere('email', $validated['email'])
-            ->first();
-
-        if ($existingUser) {
-            return response()->json(['error' => 'User already exists'], 400);
-        }
-
-        // Pass an explicit whitelist of fields, never $request->all(), to avoid
-        // mass-assignment of role/is_active/2FA fields.
-        $user = $this->authService->register([
-            'username' => $validated['username'],
-            'email' => $validated['email'],
-            'password' => $validated['password'],
-            'first_name' => $request->input('first_name', ''),
-            'last_name' => $request->input('last_name', ''),
-        ], $request);
-
+        // The same reply when the address is already known, see register().
         return response()->json([
             'success' => true,
+            'pending_approval' => true,
+            'message' => 'An administrator has to approve this account before it can be used.',
             'user' => [
-                'id' => $user->id,
-                'username' => $user->username,
-                'email' => $user->email
-            ]
+                'username' => $data['username'],
+                'email' => mb_strtolower($data['email']),
+            ],
         ], 201);
+    }
+
+    /** Applications on other domains send people here. A mere link must not sign anybody out. */
+    public function showLogout()
+    {
+        return Auth::check() ? view('auth.logout') : redirect()->route('login');
     }
 
     public function logout(Request $request)
     {
         $this->authService->logout($request);
 
-        if ($request->expectsJson() || $request->is('api/*')) {
+        if ($this->wantsJson($request)) {
             return response()->json(['success' => true]);
         }
 
@@ -185,15 +161,10 @@ class AuthController extends Controller
 
     public function user()
     {
-        $userId = auth()->id() ?? session('user_id');
-        if (!$userId) {
-            return response()->json(['error' => 'Unauthorized'], 401);
-        }
-
-        $user = auth()->user() ?? User::find($userId);
+        $user = Auth::user();
 
         if (!$user) {
-            return response()->json(['error' => 'User not found'], 404);
+            return response()->json(['error' => 'Unauthorized'], 401);
         }
 
         return response()->json([
@@ -209,9 +180,9 @@ class AuthController extends Controller
     public function generateSSOToken(Request $request)
     {
         $request->validate([
-            'client_id' => 'required|string',
-            'client_secret' => 'required|string',
-            'username' => 'required|string',
+            'client_id' => 'required|string|max:255',
+            'client_secret' => 'required|string|max:255',
+            'username' => 'required|string|max:255',
         ]);
 
         $result = $this->ssoService->generateToken($request->client_id, $request->client_secret, $request->username, $request);
@@ -232,98 +203,35 @@ class AuthController extends Controller
     public function validateSsoToken(Request $request)
     {
         $request->validate([
-            'token' => 'required|string',
-            'client_id' => 'required|string',
-            'client_secret' => 'required|string',
+            'token' => 'required|string|max:4096',
+            'client_id' => 'required|string|max:255',
+            'client_secret' => 'required|string|max:255',
         ]);
 
         try {
             $result = $this->ssoService->validateToken($request->token, $request->client_id, $request->client_secret, $request);
             return response()->json($result);
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], $e->getCode() ?: 401);
+        } catch (SsoException $e) {
+            return response()->json(['error' => $e->getMessage()], $e->status);
         }
-    }
-
-    public function ssoCallback(Request $request)
-    {
-        return view('auth.sso-callback');
-    }
-
-    public function processSSOCallback(Request $request)
-    {
-        $request->validate([
-            'token' => 'required|string',
-        ]);
-
-        $result = $this->ssoService->processCallback($request->token, $request);
-
-        if ($result['status'] === 'error') {
-            return response()->json([
-                'success' => false,
-                'message' => $result['message']
-            ], 401);
-        }
-
-        $user = $result['user'];
-        $ssoToken = $result['ssoToken'];
-
-        // Prevent session fixation: rotate the session id before establishing
-        // the authenticated identity from a successful SSO callback.
-        $request->session()->regenerate();
-        $request->session()->regenerateToken();
-
-        Auth::login($user);
-
-        session(['user_id' => $user->id, 'username' => $user->username, 'role' => $user->role]);
-
-        AuditLog::create([
-            'user_id' => $user->id,
-            'client_system_id' => $ssoToken->client_system_id,
-            'event_type' => 'sso_callback_success',
-            'action' => 'sso_callback_success',
-            'description' => 'SSO callback successful',
-            'details' => ['token_id' => $ssoToken->id, 'ip' => $request->ip()],
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'success' => true
-        ]);
-
-        // Determine redirect URL based on user role
-        $redirectUrl = match ($user->role ?? 'user') {
-            'admin' => '/admin/dashboard',
-            default => '/user/dashboard',
-        };
-
-        return response()->json([
-            'success' => true,
-            'message' => 'Authentication successful',
-            'redirect_url' => $redirectUrl,
-            'user' => [
-                'id' => $user->id,
-                'username' => $user->username,
-                'email' => $user->email
-            ]
-        ]);
     }
 
     public function ssoLogin(Request $request)
     {
         $request->validate([
-            'client_id' => 'required|string',
+            'client_id' => 'required|string|max:255',
         ]);
 
         $clientId = $request->client_id;
 
-        if ($this->isUserAuthenticated()) {
-            $user = Auth::user();
+        if ($user = Auth::user()) {
             $result = $this->ssoService->generateWebSsoToken($user, $clientId, $request);
 
             if ($result['status'] === 'success') {
                 return redirect($result['redirect_url']);
             }
 
-            return redirect()->route('login')->withErrors(['error' => $result['message']]);
+            return $this->redirectToDashboard()->withErrors(['error' => $result['message']]);
         }
 
         session(['sso_client_id' => $clientId]);

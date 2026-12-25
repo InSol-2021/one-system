@@ -21,7 +21,7 @@ tower-sessions = "0.13"
 
 # Local user store (idiomatic SQLite for Rust). Bundled so no system libsqlite3
 # is needed in the slim runtime image.
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 # Password hashing (salted Argon2 — the framework-standard choice in Rust).
 # `argon2` re-exports the `password_hash` traits and a `rand_core` with OsRng.

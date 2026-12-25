@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -36,7 +36,7 @@ import { LocalSessionService } from '../services/local-session.service';
             type="text"
             autocomplete="username"
             [(ngModel)]="username"
-            [disabled]="loading"
+            [disabled]="loading()"
             required
             autofocus
           />
@@ -49,15 +49,15 @@ import { LocalSessionService } from '../services/local-session.service';
             type="password"
             autocomplete="current-password"
             [(ngModel)]="password"
-            [disabled]="loading"
+            [disabled]="loading()"
             required
           />
         </label>
 
-        <p *ngIf="error" class="error" role="alert">{{ error }}</p>
+        <p *ngIf="error()" class="error" role="alert">{{ error() }}</p>
 
-        <button type="submit" [disabled]="loading || !f.form.valid" style="width:100%">
-          {{ loading ? 'Signing in…' : 'Sign in' }}
+        <button type="submit" [disabled]="loading() || !f.form.valid" style="width:100%">
+          {{ loading() ? 'Signing in…' : 'Sign in' }}
         </button>
       </form>
 
@@ -139,10 +139,10 @@ import { LocalSessionService } from '../services/local-session.service';
   ],
 })
 export class LoginComponent {
-  username = '';
-  password = '';
-  error = '';
-  loading = false;
+  readonly username = signal('');
+  readonly password = signal('');
+  readonly error = signal('');
+  readonly loading = signal(false);
 
   constructor(
     private readonly router: Router,
@@ -152,16 +152,16 @@ export class LoginComponent {
 
   /** Validate local credentials against the backend, then sign in. */
   async onSubmit(): Promise<void> {
-    this.error = '';
-    this.loading = true;
+    this.error.set('');
+    this.loading.set(true);
 
     try {
       const res = await fetch('/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          username: this.username,
-          password: this.password,
+          username: this.username(),
+          password: this.password(),
         }),
       });
 
@@ -173,8 +173,8 @@ export class LoginComponent {
 
       if (!res.ok || !data.success || !data.user) {
         // Re-render the form with an error (no session created).
-        this.error = data.error || 'Invalid username or password.';
-        this.password = '';
+        this.error.set(data.error || 'Invalid username or password.');
+        this.password.set('');
         return;
       }
 
@@ -182,9 +182,9 @@ export class LoginComponent {
       this.localSession.signInLocal(data.user);
       await this.router.navigateByUrl('/');
     } catch {
-      this.error = 'Could not reach the server. Please try again.';
+      this.error.set('Could not reach the server. Please try again.');
     } finally {
-      this.loading = false;
+      this.loading.set(false);
     }
   }
 

@@ -18,21 +18,12 @@
                 across every connected application.
             </p>
             <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
-                @if (session('user_id'))
-                    <a href="{{ session('user_role') === 'admin' ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary os-btn-lg">Go to dashboard</a>
+                @if (auth()->check())
+                    <a href="{{ auth()->user()->isAdmin() ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary os-btn-lg">Go to dashboard</a>
                 @else
                     <a href="{{ route('login') }}" class="os-btn os-btn-primary os-btn-lg">Sign in to console</a>
                 @endif
                 <a href="/docs" class="os-btn os-btn-secondary os-btn-lg">Read the docs</a>
-            </div>
-
-            <div class="mx-auto mt-8 flex max-w-md flex-wrap items-center justify-center gap-x-8 gap-y-2 text-sm text-[var(--color-muted)]">
-                <span class="inline-flex items-center gap-2">
-                    <span class="h-2 w-2 rounded-full bg-[var(--color-success)]"></span> System online
-                </span>
-                <span class="inline-flex items-center gap-2">
-                    <span class="h-2 w-2 rounded-full bg-[var(--color-success)]"></span> All services active
-                </span>
             </div>
         </div>
     </div>
@@ -72,12 +63,12 @@
         <div class="mt-10 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
             @php
                 $features = [
-                    ['icon' => 'fa-shield-virus', 'title' => 'Multi-factor authentication', 'desc' => '2FA with TOTP, QR code setup, and backup codes for enhanced security.'],
-                    ['icon' => 'fa-robot', 'title' => 'reCAPTCHA protection', 'desc' => 'Google reCAPTCHA v3 invisible protection against bots and automated attacks.'],
-                    ['icon' => 'fa-ban', 'title' => 'Account lockout', 'desc' => 'Progressive security with automatic account lockout after failed attempts.'],
-                    ['icon' => 'fa-key', 'title' => 'Password complexity', 'desc' => 'Enterprise-grade password requirements with strength validation.'],
-                    ['icon' => 'fa-network-wired', 'title' => 'IP whitelisting', 'desc' => 'Network-level access control with comprehensive IP management.'],
-                    ['icon' => 'fa-clipboard-list', 'title' => 'Comprehensive auditing', 'desc' => 'Detailed audit logs for all authentication events and security actions.'],
+                    ['icon' => 'fa-shield-virus', 'title' => 'Multi-factor authentication', 'desc' => 'Codes from an authenticator app, QR code setup, and backup codes. Each user can switch it on.'],
+                    ['icon' => 'fa-robot', 'title' => 'reCAPTCHA protection', 'desc' => 'Google reCAPTCHA v3 on the sign-in form, if the operator has configured it.'],
+                    ['icon' => 'fa-ban', 'title' => 'Account lockout', 'desc' => 'Repeated wrong passwords lock the user name for a while.'],
+                    ['icon' => 'fa-key', 'title' => 'Password complexity', 'desc' => 'At least eight characters with letters in both cases, a number and a symbol. Common passwords are refused.'],
+                    ['icon' => 'fa-network-wired', 'title' => 'IP whitelisting', 'desc' => 'Token requests can be limited to the addresses of your client servers.'],
+                    ['icon' => 'fa-clipboard-list', 'title' => 'Audit log', 'desc' => 'Records sign-ins, tokens, and changes by administrators.'],
                 ];
             @endphp
             @foreach ($features as $f)
@@ -108,7 +99,7 @@
             <div class="os-codeblock mt-5">
                 <div class="os-codeblock-head">HTTP</div>
                 <pre><code>POST /api/sso/token
-GET  /api/sso/validate</code></pre>
+POST /api/validate-token</code></pre>
             </div>
         </div>
 
@@ -117,7 +108,7 @@ GET  /api/sso/validate</code></pre>
             <p class="mt-1.5 text-sm leading-relaxed text-[var(--color-muted)]">Native Laravel integration with Composer package support.</p>
             <div class="os-codeblock mt-5">
                 <div class="os-codeblock-head">bash</div>
-                <pre><code>composer require one-system/client
+                <pre><code>composer require insol-dev/central-authentication-server
 php artisan cas:install</code></pre>
             </div>
         </div>

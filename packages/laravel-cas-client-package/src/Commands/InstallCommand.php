@@ -29,19 +29,36 @@ class InstallCommand extends Command
         $this->info('Installing Laravel CAS Client...');
 
         // 1. Publish Configuration
-        $this->info('Publishing configuration...');
-        $this->call('vendor:publish', [
-            '--tag' => 'cas-client-config',
-            '--force' => true,
-        ]);
+        $this->publishConfig();
 
-        // 2. Update .env. CAS state is stored in the session/cache, so the
-        // package does not alter the host application's database schema.
+        // 2. Update .env. The package needs no tables or columns of its own and
+        // does not change the User model.
         $this->updateEnvFile();
 
         $this->info('CAS Client installed successfully!');
     }
 
+    protected function publishConfig()
+    {
+        $exists = File::exists(config_path('cas-client.php'));
+
+        if ($exists && ! $this->confirm('config/cas-client.php already exists. Overwrite it?')) {
+            $this->info('Kept your config/cas-client.php.');
+
+            return;
+        }
+
+        $this->info('Publishing configuration...');
+        $this->call('vendor:publish', [
+            '--tag' => 'cas-client-config',
+            '--force' => $exists,
+        ]);
+    }
+
+    /**
+     * Add missing keys at the end of .env. Existing values are never changed or
+     * printed.
+     */
     protected function updateEnvFile()
     {
         $envPath = base_path('.env');
@@ -58,13 +75,17 @@ class InstallCommand extends Command
             'CAS_USER_DASHBOARD' => '/dashboard',
         ];
 
-        foreach ($newVars as $key => $value) {
-            if (strpos($content, $key) === false) {
-                $content .= "\n{$key}={$value}";
-                $this->info("Added {$key} to .env");
-            }
+        $missing = array_filter($newVars, function ($key) use ($content) {
+            return strpos($content, $key) === false;
+        }, ARRAY_FILTER_USE_KEY);
+
+        if (! $missing || ! $this->confirm('Add these keys to .env: ' . implode(', ', array_keys($missing)) . '?', true)) {
+            return;
         }
 
-        File::put($envPath, $content);
+        foreach ($missing as $key => $value) {
+            File::append($envPath, "\n{$key}={$value}");
+            $this->info("Added {$key} to .env");
+        }
     }
 }

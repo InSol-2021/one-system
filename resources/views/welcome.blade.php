@@ -14,12 +14,12 @@
                 One login for every connected application
             </h1>
             <p class="mx-auto mt-5 max-w-xl text-lg leading-relaxed text-[var(--color-muted)]">
-                A Central Authentication Service built on Laravel — secure, scalable single sign-on with two-factor
-                protection, full audit trails, and SDKs for every major platform.
+                A Central Authentication Service built on Laravel — single sign-on with optional two-factor
+                authentication, an audit log, and SDKs for eleven platforms.
             </p>
             <div class="mt-8 flex flex-wrap items-center justify-center gap-3">
-                @if (session('user_id'))
-                    <a href="{{ session('user_role') === 'admin' ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary os-btn-lg">Go to dashboard</a>
+                @if (auth()->check())
+                    <a href="{{ auth()->user()->isAdmin() ? route('admin.dashboard') : route('user.dashboard') }}" class="os-btn os-btn-primary os-btn-lg">Go to dashboard</a>
                 @else
                     <a href="{{ route('login') }}" class="os-btn os-btn-primary os-btn-lg">Sign in to console</a>
                 @endif
@@ -63,10 +63,10 @@
         <div class="mt-10 grid grid-cols-1 gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
             @php
                 $features = [
-                    ['icon' => 'fa-lock', 'title' => 'Secure authentication', 'desc' => 'Modern password hashing, JWT tokens, and HMAC-SHA256 ticket validation.'],
+                    ['icon' => 'fa-lock', 'title' => 'Secure authentication', 'desc' => 'Hashed passwords, two-factor codes, and signed tokens that work only once.'],
                     ['icon' => 'fa-bolt', 'title' => 'Single sign-on', 'desc' => 'Seamless SSO across multiple client applications and frameworks.'],
-                    ['icon' => 'fa-chart-line', 'title' => 'Audit & monitoring', 'desc' => 'Complete audit trails and real-time security event tracking.'],
-                    ['icon' => 'fa-cubes', 'title' => 'Deploy anywhere', 'desc' => 'Containerised with Nginx, PostgreSQL and Redis, ready for production.'],
+                    ['icon' => 'fa-chart-line', 'title' => 'Audit & monitoring', 'desc' => 'A log of sign-ins, tokens, and changes by administrators.'],
+                    ['icon' => 'fa-cubes', 'title' => 'Deploy anywhere', 'desc' => 'One Docker image with Nginx and PHP, and a PostgreSQL database.'],
                 ];
             @endphp
             @foreach ($features as $f)

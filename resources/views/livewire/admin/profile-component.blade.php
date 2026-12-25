@@ -58,6 +58,13 @@
                             <input type="text" wire:model="last_name" class="os-input">
                             @error('last_name') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
                         </div>
+
+                        <div class="md:col-span-2">
+                            <label class="os-label" for="profile-password">Current password</label>
+                            <input id="profile-password" type="password" wire:model="passwordCheck" class="os-input" autocomplete="current-password">
+                            <p class="mt-1 text-xs text-[var(--color-muted)]">Needed only to change your username or email address.</p>
+                            @error('passwordCheck') <span class="mt-1 block text-xs text-[var(--color-danger)]">{{ $message }}</span> @enderror
+                        </div>
                     </div>
 
                     <div class="flex justify-end border-t border-[var(--color-line)] pt-6">
@@ -121,6 +128,7 @@
                                     <li>Contains uppercase and lowercase letters</li>
                                     <li>Contains at least one number</li>
                                     <li>Contains at least one special character</li>
+                                    <li>Not a common word or a name with a few characters added</li>
                                 </ul>
                             </div>
                         </div>
@@ -167,7 +175,7 @@
                     </div>
                     <div class="flex items-center justify-between gap-3">
                         <dt class="text-[var(--color-muted)]">Last login</dt>
-                        <dd class="font-medium text-[var(--color-ink-2)]">{{ now()->format('M d, Y H:i') }}</dd>
+                        <dd class="font-medium text-[var(--color-ink-2)]">{{ auth()->user()->last_login?->format('M d, Y H:i') ?? 'Unknown' }}</dd>
                     </div>
                 </dl>
             </div>

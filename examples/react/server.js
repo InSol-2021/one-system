@@ -42,6 +42,8 @@ import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
 import 'dotenv/config';
 
+import { tooManyWrong, countWrong } from './guess-limit.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const {
@@ -55,7 +57,6 @@ const {
   CAS_CLIENT_SECRET = '',
   CAS_CALLBACK_URL = '',
   PORT = '9107',
-  SESSION_SECRET = 'one-system-react-sample-dev-secret',
   // Where the SQLite file lives. Override with DB_PATH; defaults to ./data/app.db.
   DB_PATH = path.join(__dirname, 'data', 'app.db'),
 } = process.env;
@@ -133,13 +134,16 @@ const findUserByUsername = db.prepare(
   'SELECT id, username, password_hash FROM users WHERE username = ?',
 );
 
+// For unknown names, so that their check takes as long as any other. Otherwise the
+// reply time tells who has an account.
+const NOBODYS_HASH = hashPassword(crypto.randomBytes(16).toString('hex'));
+
 /** Validate credentials against the SQLite store. Returns the user row or null. */
 function authenticate(username, password) {
   if (!username || !password) return null;
   const row = findUserByUsername.get(String(username));
-  if (!row) return null;
-  if (!verifyPassword(String(password), row.password_hash)) return null;
-  return { id: row.id, username: row.username };
+  const matches = verifyPassword(String(password), row?.password_hash ?? NOBODYS_HASH);
+  return row && matches ? { id: row.id, username: row.username } : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -151,13 +155,31 @@ app.use(express.json());
 // browser form and from JSON callers (e.g. the CAS server's validation call).
 app.use(express.urlencoded({ extended: true }));
 
+// The secret proves that a session cookie comes from this app. A published value
+// proves nothing, so there is no default, and the two values that earlier
+// versions of this sample published do not count.
+function sessionSecret() {
+  const configured = process.env.SESSION_SECRET;
+  const published = [
+    'one-system-react-sample-dev-secret',
+    'replace-with-a-long-random-string',
+  ];
+  if (configured && !published.includes(configured)) return configured;
+
+  console.warn(
+    'SESSION_SECRET is missing or still the example value: using a random one. ' +
+      'Set it if you run several instances or use a session store.',
+  );
+  return crypto.randomBytes(32).toString('hex');
+}
+
 // The app's OWN local session (cookie-based, server-side). This is the session
 // established by local username/password login (distinct from the CAS browser
 // session, which the SDK keeps in sessionStorage).
 app.use(
   session({
     name: 'os.sid',
-    secret: SESSION_SECRET,
+    secret: sessionSecret(),
     resave: false,
     saveUninitialized: false,
     cookie: {
@@ -199,6 +221,8 @@ app.post('/api/auth/validate', async (req, res) => {
     const casRes = await fetch(`${casBase}/api/validate-token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      redirect: 'error', // the secret goes to CAS_BASE_URL only
+      signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         token,
         client_id: CAS_CLIENT_ID,
@@ -206,21 +230,19 @@ app.post('/api/auth/validate', async (req, res) => {
       }),
     });
 
-    if (!casRes.ok) {
-      const body = await casRes.json().catch(() => ({}));
+    const data = await casRes.json().catch(() => ({}));
+    if (casRes.status !== 200 || data.valid !== true || !data.user?.id || !data.user.username) {
       return res
-        .status(casRes.status)
-        .json({ error: body.error || 'Token validation failed.' });
-    }
-
-    const data = await casRes.json();
-    if (!data.valid || !data.user) {
-      return res.status(401).json({ error: 'Token reported as invalid.' });
+        .status(casRes.ok ? 401 : casRes.status)
+        .json({ error: data.error || 'Token validation failed.' });
     }
 
     return res.json(data.user);
   } catch (err) {
-    console.error('[validate] CAS server unreachable:', err);
+    console.error(
+      '[validate] CAS server unreachable:',
+      err.cause?.code || err.cause?.message || err.name,
+    );
     return res
       .status(502)
       .json({ error: 'Could not reach the CAS server for validation.' });
@@ -318,8 +340,10 @@ app.get('/login', (req, res) => {
 //
 //    (b) Interactive browser login: validate credentials, establish the local
 //        session, and redirect home. On failure, re-render the form with an error.
+//
+//    After too many wrong passwords, both get a 429 for a while, see guess-limit.js.
 // ---------------------------------------------------------------------------
-app.post('/login', (req, res) => {
+app.post('/login', (req, res, next) => {
   const body = req.body ?? {};
   const { username, password } = body;
 
@@ -327,36 +351,47 @@ app.post('/login', (req, res) => {
     body.client_validation !== undefined ||
     (req.get('accept') || '').includes('application/json');
 
-  const authedUser = authenticate(username, password);
+  const blocked = tooManyWrong(username, req.ip);
+  const authedUser = blocked ? null : authenticate(username, password);
+  if (!authedUser && !blocked) countWrong(username, req.ip);
+  const refused = blocked ? 429 : 401;
 
   // (a) CAS validation call (or any JSON caller): pure credential check.
   if (wantsJson) {
     if (authedUser) {
       return res.status(200).json({ success: true });
     }
-    return res.status(401).json({ success: false });
+    return res.status(refused).json({ success: false });
   }
 
   // (b) Interactive browser login.
   if (!authedUser) {
     return res
-      .status(401)
+      .status(refused)
       .type('html')
       .send(
         loginPage({
-          error: 'Invalid username or password.',
+          error: blocked
+            ? 'Too many wrong passwords. Please try again in 15 minutes.'
+            : 'Invalid username or password.',
           username: typeof username === 'string' ? username : '',
         }),
       );
   }
 
   // Establish the app's OWN local session, then redirect to the dashboard/home.
-  req.session.user = {
-    id: authedUser.id,
-    username: authedUser.username,
-    source: 'local',
-  };
-  return res.redirect('/');
+  // It gets a NEW session id. Otherwise somebody who planted the old id in the
+  // visitor's browser would share the signed-in session.
+  return req.session.regenerate((err) => {
+    if (err) return next(err);
+
+    req.session.user = {
+      id: authedUser.id,
+      username: authedUser.username,
+      source: 'local',
+    };
+    return res.redirect('/');
+  });
 });
 
 // ---------------------------------------------------------------------------

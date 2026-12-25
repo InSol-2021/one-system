@@ -17,6 +17,9 @@ use rusqlite::Connection;
 #[derive(Clone)]
 pub struct Db {
     conn: Arc<Mutex<Connection>>,
+    /// For unknown names, so that their check takes as long as any other. Otherwise the
+    /// reply time tells who has an account.
+    nobodys_hash: String,
 }
 
 /// A locally-authenticated user.
@@ -42,6 +45,7 @@ impl Db {
 
         let db = Db {
             conn: Arc::new(Mutex::new(conn)),
+            nobodys_hash: hash_password(SaltString::generate(&mut OsRng).as_str()),
         };
         db.seed_if_empty()?;
         Ok(db)
@@ -62,28 +66,30 @@ impl Db {
                 rusqlite::params![username, hash],
             )?;
         }
-        tracing::info!("Seeded demo users: rajan/rajan123, demo/demo123");
+        tracing::info!("Seeded demo users rajan and demo (passwords: see README)");
         Ok(())
     }
 
     /// Validate a username/password against the store. Returns the matched user
     /// on success, `None` on unknown username or bad password.
     pub fn verify_credentials(&self, username: &str, password: &str) -> Option<LocalUser> {
-        let conn = self.conn.lock().unwrap();
-        let row: Result<(i64, String), _> = conn.query_row(
+        let row: Result<(i64, String), _> = self.conn.lock().unwrap().query_row(
             "SELECT id, password_hash FROM users WHERE username = ?1",
             rusqlite::params![username],
             |r| Ok((r.get(0)?, r.get(1)?)),
         );
 
-        match row {
-            Ok((id, password_hash)) if verify_password(password, &password_hash) => {
-                Some(LocalUser {
-                    id,
-                    username: username.to_string(),
-                })
+        let (user, password_hash) = match row {
+            Ok((id, password_hash)) => {
+                let username = username.to_string();
+                (Some(LocalUser { id, username }), password_hash)
             }
-            _ => None,
+            Err(_) => (None, self.nobodys_hash.clone()),
+        };
+        if verify_password(password, &password_hash) {
+            user
+        } else {
+            None
         }
     }
 }

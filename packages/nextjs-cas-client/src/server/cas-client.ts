@@ -19,12 +19,56 @@ import type {
 // Helpers
 // ---------------------------------------------------------------------------
 
+/** How long a request to the CAS server may take, in milliseconds. */
+const TIMEOUT = 10_000;
+
 /**
  * Normalise a base URL by stripping a trailing slash.
  * @internal
  */
 function normaliseUrl(url: string): string {
   return url.replace(/\/+$/, '');
+}
+
+/**
+ * Only an error code or class: messages can contain parts of the response.
+ * @internal
+ */
+function describeError(err: unknown): string {
+  const { name, cause } = err as Error & { cause?: { code?: string } };
+  return cause?.code ?? name;
+}
+
+/**
+ * The status of a reply that is not 200. For a redirect it adds the server that it leads to, but not
+ * the whole address, which can contain anything.
+ * @internal
+ */
+function describeStatus(res: Response, url: string): string {
+  // Some runtimes hide the status of a redirect that is not followed.
+  const isRedirect = (res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect';
+  if (!isRedirect) return String(res.status);
+
+  let target = 'an unknown address';
+  try {
+    target = new URL(res.headers.get('location')!, url).origin;
+  } catch {
+    // no address, or not a valid one
+  }
+  return (
+    `${res.status}, a redirect to ${target}. It is not followed, because the request contains ` +
+    'secrets. Set serverUrl (CAS_SERVER_URL) to the address that answers without a redirect.'
+  );
+}
+
+/**
+ * Whether the `user` in a reply is somebody: it needs an ID and a name.
+ * @internal
+ */
+function isUser(user: CasUser | null | undefined): user is CasUser {
+  const { id, username }: { id?: unknown; username?: unknown } = user ?? {};
+  const hasId = typeof id === 'number' || (typeof id === 'string' && id !== '');
+  return hasId && typeof username === 'string' && username !== '';
 }
 
 // ---------------------------------------------------------------------------
@@ -71,14 +115,14 @@ export class CasClient {
   /**
    * Build the CAS SSO login URL.
    *
-   * @param returnUrl - Optional URL to redirect back to after login.
-   *                    Falls back to `config.callbackUrl`.
+   * @param returnUrl - Sent as `redirect_uri`, with `config.callbackUrl` as
+   *                    the default. The CAS server ignores it and always
+   *                    returns to the registered callback URL.
    * @returns Fully-qualified CAS login URL.
    *
    * @example
    * ```ts
-   * const loginUrl = cas.getLoginUrl('/dashboard');
-   * redirect(loginUrl);
+   * redirect(cas.getLoginUrl());
    * ```
    */
   getLoginUrl(returnUrl?: string): string {
@@ -99,6 +143,9 @@ export class CasClient {
   /**
    * Validate a JWT token with the CAS server (server-to-server call).
    *
+   * The server accepts a token once. It has no use afterwards: keep the
+   * returned user in your session, not the token.
+   *
    * @param token - The JWT token received from the CAS callback.
    * @returns The authenticated {@link CasUser} or `null` if invalid.
    *
@@ -109,38 +156,12 @@ export class CasClient {
    * ```
    */
   async validateToken(token: string): Promise<CasUser | null> {
-    try {
-      const res = await fetch(
-        `${this.config.serverUrl}/api/validate-token`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            token,
-            client_id: this.config.clientId,
-            client_secret: this.config.clientSecret,
-          }),
-          cache: 'no-store',
-        },
-      );
-
-      if (!res.ok) {
-        console.error(
-          `[CasClient] validateToken failed: ${res.status} ${res.statusText}`,
-        );
-        return null;
-      }
-
-      const data = (await res.json()) as CasValidateResponse;
-      if (!data.valid || !data.user) return null;
-
-      return data.user;
-    } catch (err) {
-      console.error('[CasClient] validateToken error:', err);
-      return null;
-    }
+    const data = await this.post<CasValidateResponse>('validateToken', '/api/validate-token', {
+      token,
+      client_id: this.config.clientId,
+      client_secret: this.config.clientSecret,
+    });
+    return data?.valid === true && isUser(data.user) ? data.user : null;
   }
 
   // -----------------------------------------------------------------------
@@ -151,44 +172,19 @@ export class CasClient {
    * Generate a JWT token for the given username (server-to-server).
    *
    * This is useful for machine-to-machine auth flows or impersonation
-   * when the calling service already knows the target user.
+   * when the calling service already knows the target user.  The token signs
+   * that user in, so do not store or log it.
    *
    * @param username - The username to issue a token for.
    * @returns The JWT string or `null` on failure.
    */
   async generateToken(username: string): Promise<string | null> {
-    try {
-      const res = await fetch(
-        `${this.config.serverUrl}/api/sso/token`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            client_id: this.config.clientId,
-            client_secret: this.config.clientSecret,
-            username,
-          }),
-          cache: 'no-store',
-        },
-      );
-
-      if (!res.ok) {
-        console.error(
-          `[CasClient] generateToken failed: ${res.status} ${res.statusText}`,
-        );
-        return null;
-      }
-
-      const data = (await res.json()) as CasTokenResponse;
-      if (!data.token) return null;
-
-      return data.token;
-    } catch (err) {
-      console.error('[CasClient] generateToken error:', err);
-      return null;
-    }
+    const data = await this.post<CasTokenResponse>('generateToken', '/api/sso/token', {
+      client_id: this.config.clientId,
+      client_secret: this.config.clientSecret,
+      username,
+    });
+    return data?.token || null;
   }
 
   // -----------------------------------------------------------------------
@@ -198,34 +194,44 @@ export class CasClient {
   /**
    * Notify the CAS server of a logout event.
    *
-   * @param token - Optional token to invalidate on the server.
+   * @param _token - Ignored. The CAS server has no use for a token here, so
+   *                 it is not sent.
    * @returns `true` if the server acknowledged the logout.
    */
-  async logout(token?: string): Promise<boolean> {
+  async logout(_token?: string | null): Promise<boolean> {
+    const reply = await this.post('logout', '/api/logout', { client_id: this.config.clientId });
+    return reply !== null;
+  }
+
+  // -----------------------------------------------------------------------
+  // Requests
+  // -----------------------------------------------------------------------
+
+  /**
+   * Send a request to the CAS server. Redirects are not followed, so the secrets in it only go to
+   * the configured server.
+   *
+   * @returns The JSON body of a reply with status 200. Anything else is logged and returns `null`.
+   */
+  private async post<Reply>(method: string, path: string, body: object): Promise<Reply | null> {
+    const url = this.config.serverUrl + path;
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        cache: 'no-store',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(TIMEOUT),
+      });
+      if (res.status !== 200) {
+        console.error(`[CasClient] ${method} failed: ${describeStatus(res, url)}`);
+        return null;
       }
-
-      const res = await fetch(
-        `${this.config.serverUrl}/api/logout`,
-        {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            client_id: this.config.clientId,
-          }),
-          cache: 'no-store',
-        },
-      );
-
-      return res.ok;
+      return (await res.json()) as Reply;
     } catch (err) {
-      console.error('[CasClient] logout error:', err);
-      return false;
+      console.error(`[CasClient] ${method} error:`, describeError(err));
+      return null;
     }
   }
 
@@ -234,7 +240,8 @@ export class CasClient {
   // -----------------------------------------------------------------------
 
   /**
-   * Check whether a user has **all** of the specified roles.
+   * Check whether a user has **all** of the specified roles. The CAS server
+   * sends no roles, so your app has to add them.
    *
    * @param user  - The CAS user.
    * @param roles - Required roles.
@@ -246,7 +253,8 @@ export class CasClient {
   }
 
   /**
-   * Check whether a user has **at least one** of the specified roles.
+   * Check whether a user has **at least one** of the specified roles. The CAS
+   * server sends no roles, so your app has to add them.
    *
    * @param user  - The CAS user.
    * @param roles - Roles to check.

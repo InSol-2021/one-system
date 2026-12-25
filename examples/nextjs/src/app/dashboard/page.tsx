@@ -2,12 +2,12 @@
  * Protected dashboard (Server Component).
  *
  * Two layers of protection are demonstrated:
- *   1. middleware.ts already redirects unauthenticated users to CAS before
+ *   1. proxy.ts already redirects unauthenticated users to CAS before
  *      this page renders.
  *   2. As a belt-and-braces server-side check, we ALSO read the session here
  *      with getCasSession() and redirect to login if it is somehow missing.
  *
- * The user object shown here comes from the signed session cookie that the
+ * The user object shown here comes from the encrypted session cookie that the
  * callback handler created after validating the token server-to-server.
  */
 import { cookies } from 'next/headers';
@@ -26,7 +26,8 @@ export default async function DashboardPage() {
   }
 
   const { user } = session;
-  const isLocal = user.id?.startsWith('local:') ?? false;
+  // The CAS server sends numeric ids; local accounts get "local:<id>" in /api/login.
+  const isLocal = String(user.id).startsWith('local:');
 
   return (
     <div className="card">

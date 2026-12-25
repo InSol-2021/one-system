@@ -9,10 +9,10 @@
                     <span class="os-icon-tile"><x-icon name="key" class="w-5 h-5" /></span>
                     <div>
                         <h3 class="text-base font-semibold text-[var(--color-ink)]">
-                            {{ $selectedSystemName ? 'Update credentials' : 'Link system' }}
+                            {{ $selectedLink ? 'Change linked account' : 'Link system' }}
                         </h3>
                         <p class="mt-0.5 text-sm text-[var(--color-muted)]">
-                            {{ $selectedSystemName }}
+                            {{ $selectedSystem?->name }}
                         </p>
                     </div>
                 </div>
@@ -47,6 +47,7 @@
                                    id="modalPassword"
                                    wire:model="modalPassword"
                                    class="os-input pr-11"
+                                   autocomplete="off"
                                    placeholder="Leave blank for single sign-on">
                             <button type="button"
                                     @click="showPassword = !showPassword"
@@ -68,11 +69,18 @@
                             <div>
                                 <h4 class="mb-1 text-sm font-semibold text-[var(--color-ink)]">How linking works</h4>
                                 <p class="text-sm text-[var(--color-ink-2)]">
-                                    For single sign-on apps using your own CAS username or email, leave the password blank. To link a different username or email, you must enter its password so ownership can be verified before storage.
+                                    To use your own CAS username or email, leave the password blank. To link a different account, enter its password: One System asks {{ $selectedSystem?->name ?? 'the system' }} once whether it is right, and does not store it.
                                 </p>
                             </div>
                         </div>
                     </div>
+
+                    @if($selectedIsInsecure)
+                        <div class="os-alert os-alert-warning">
+                            <x-icon name="exclamation" class="w-5 h-5" />
+                            <span>This system has no encrypted connection (HTTPS). A password entered here can be read on the way to it.</span>
+                        </div>
+                    @endif
 
                     @if($message)
                         <div class="os-alert {{ $messageType === 'error' ? 'os-alert-danger' : 'os-alert-success' }}">
@@ -97,7 +105,7 @@
 
                         <span wire:loading.remove wire:target="saveCredentials" class="flex items-center gap-2">
                             <x-icon name="save" class="w-4 h-4" />
-                            {{ $selectedSystemName && collect($this->clientSystems)->firstWhere('id', $selectedSystemId)['is_linked'] ? 'Update Credentials' : 'Link System' }}
+                            {{ $selectedLink ? 'Save' : 'Link system' }}
                         </span>
 
                         <span wire:loading wire:target="saveCredentials" class="flex items-center gap-2 whitespace-nowrap">

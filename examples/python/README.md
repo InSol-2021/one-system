@@ -15,7 +15,9 @@ can sign in **either** way:
    (`cas.validate_token(token)`), then creates the app's own Flask session.
 4. **Show the authenticated user** &mdash; `/` displays who is signed in and the
    auth source (local or CAS).
-5. **Logout** &mdash; `/logout` clears the session (and notifies the CAS server).
+5. **Logout** &mdash; `POST /logout` clears the session of this app. The session at One System
+   stays, so the next login with CAS needs no password. To end that session too, open
+   `{CAS_PUBLIC_URL}/auth/logout` in the browser and confirm.
 
 All CAS protocol calls go through the package's public API &mdash; this sample does
 not hand-roll any CAS HTTP requests. The local user store and password hashing use
@@ -47,6 +49,9 @@ A normal browser form `POST /login` (no `client_validation`) instead creates the
 app's own session and redirects to `/` on success, or re-renders the form with an
 error on failure.
 
+After 10 wrong passwords for one account, or 100 from one address, `POST /login`
+answers `429` until 15 minutes after the first of them (`guess_limit.py`).
+
 ## How it uses the package
 
 `app.py` uses exactly these members of the `cas-system-client` public API:
@@ -57,7 +62,6 @@ error on failure.
 | `CasClient(server_url=, client_id=, client_secret=, callback_url=)` | Construct the client |
 | `cas.get_login_url()` | Builds `{CAS_BASE_URL}/sso/login?client_id=...` |
 | `cas.validate_token(token)` | POSTs to `{CAS_BASE_URL}/api/sso/validate` with `{token, client_id, client_secret}`; returns the user dict (`{id, username, email}`) or `None` |
-| `cas.logout(token)` | Clears the package token cache and POSTs `{CAS_BASE_URL}/api/logout` |
 
 > **Endpoint note:** the package validates against `/api/sso/validate` (the
 > recommended endpoint). The CAS server also exposes a legacy
@@ -67,7 +71,11 @@ error on failure.
 The JWT is HS256 and is verified by the CAS server. This client never holds the
 JWT secret; the `client_secret` is used **server-side only** and is never sent to
 a browser. The token is **single-use**: we validate it exactly once at the
-callback and then rely on our own Flask session cookie.
+callback, do not keep it, and then rely on our own Flask session cookie. That
+cookie is signed but not encrypted: it holds the user's id, username and email,
+and the user's browser can read them. Logout deletes the cookie in the browser. A
+copy of it still works until it expires: 8 hours in this sample
+(`PERMANENT_SESSION_LIFETIME`), 31 days in Flask by default.
 
 ## Prerequisites
 
@@ -98,12 +106,14 @@ cp .env.example .env
 
 | Variable | Meaning |
 |----------|---------|
-| `CAS_BASE_URL` | CAS server origin, e.g. `http://localhost:8080` |
+| `CAS_BASE_URL` | CAS server origin, as this app reaches it, e.g. `http://localhost:8080` |
+| `CAS_PUBLIC_URL` | CAS server origin, as the browser reaches it. Empty: the same as `CAS_BASE_URL` |
 | `CAS_CLIENT_ID` | Registered client id |
 | `CAS_CLIENT_SECRET` | Registered client secret (server-side only) |
 | `CAS_CALLBACK_URL` | Must equal the registered callback (`http://localhost:9104/callback`) |
 | `PORT` | App port &mdash; **9104** for this sample |
-| `FLASK_SECRET_KEY` | Signs this app's own session cookie (not the CAS JWT secret) |
+| `APP_HOST` | Address `python app.py` listens on (default `127.0.0.1`, this machine only). Docker does not use it. |
+| `FLASK_SECRET_KEY` | Signs this app's own session cookie (not the CAS JWT secret). Without it the app prints a warning and uses a random secret for that start: sessions end at every restart. Set it when you run more than one worker. |
 | `APP_DB_PATH` | Path to the local SQLite user store (default `./data/app.db`; Docker uses `/app/data/app.db`). Must be writable at runtime. |
 
 ## Install & run (local)
@@ -150,7 +160,7 @@ port **9104**, ready for the unified single-server deployment.
 | `POST /login` | Browser form: validate against SQLite, create session, redirect. With `client_validation` in the body: CAS link-validation, returns `{"success": …}` JSON and creates no session |
 | `GET /cas/login` | Redirect to the CAS server (`/sso/login?client_id=...`) |
 | `GET /callback` | Read `?token=...`, validate via the package, create session |
-| `GET /logout` | Clear the local session and notify the CAS server |
+| `POST /logout` | Clear the local session |
 
 > **Note:** the CAS SSO entry point moved from `GET /login` to `GET /cas/login`
 > so that `/login` can host the local form + the CAS link-validation contract.

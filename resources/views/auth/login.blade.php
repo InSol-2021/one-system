@@ -6,10 +6,6 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Sign in — One System</title>
 
-    <link rel="preconnect" href="https://fonts.bunny.net">
-    <link href="https://fonts.bunny.net/css?family=ibm-plex-sans:400,500,600,700|ibm-plex-mono:400,500&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
-
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @php($recaptcha = app(\App\Services\RecaptchaVerifier::class))
     @if ($recaptcha->enabled())
@@ -30,14 +26,14 @@
             <div class="max-w-md">
                 <h1 class="text-3xl font-semibold leading-tight tracking-tight">Central Authentication Service</h1>
                 <p class="mt-4 text-[15px] leading-relaxed text-white/70">
-                    Secure single sign-on across every connected application, with two-factor protection and a complete audit trail.
+                    Secure single sign-on across every connected application, with two-factor protection and an audit log.
                 </p>
 
                 <ul class="mt-10 space-y-5">
                     @foreach ([
-                        ['fa-shield-halved', 'Enterprise security', 'JWT tokens with configurable expiry'],
+                        ['fa-shield-halved', 'Signed tokens', 'Each works once, for one application'],
                         ['fa-bolt', 'Instant access', 'One login for all connected systems'],
-                        ['fa-list-check', 'Full audit trail', 'Every authentication event is recorded'],
+                        ['fa-list-check', 'Audit log', 'Sign-ins and failed attempts are recorded'],
                     ] as $item)
                         <li class="flex items-start gap-3.5">
                             <span class="mt-0.5 inline-flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[var(--radius-sm)] bg-white/10 text-white/90">
@@ -140,7 +136,7 @@
         </main>
     </div>
 
-    <script>
+    <script nonce="{{ Vite::cspNonce() }}">
         (function () {
             var btn = document.getElementById('toggle-password');
             var input = document.getElementById('password');

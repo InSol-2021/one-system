@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\GuessLimit;
 use App\Support\LocalUserStore;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
@@ -29,10 +30,11 @@ use CasSystem\LaravelClient\Facades\CasClient;
  * We deliberately use the package's CasClient FACADE (its documented public API)
  * for the CAS half rather than re-implementing any HTTP calls ourselves:
  *
- *   - CasClient::getLoginUrl($returnUrl)  -> builds {CAS_SERVER_URL}/sso/login?...
+ *   - CasClient::getLoginUrl()            -> builds {CAS_SERVER_URL}/sso/login?...
  *   - CasClient::validateToken($token)    -> POSTs server-to-server to the CAS
  *                                            server and returns the user array, or null.
- *   - CasClient::logout($token)           -> tells the CAS server to drop the token.
+ *   - CasClient::logout()                 -> tells the CAS server about the logout.
+ *                                            The session there goes on.
  *
  * Both auth methods store the signed-in user the same way: session('user') holds
  * an array (with at least 'username'), and session('auth_method') records 'local'
@@ -77,17 +79,33 @@ class AuthController extends Controller
      *       expects JSON back. We validate and reply:
      *         200 {"success": true}   for valid credentials
      *         401 {"success": false}  for invalid credentials
+     *         429 {"success": false}  after too many wrong passwords
      *       and DO NOT touch the browser session.
      *
      *   (B) A human submitting the browser form. On success we start the app's
      *       OWN session and redirect home; on failure we re-render the form.
      */
-    public function localLogin(Request $request, LocalUserStore $store)
+    public function localLogin(Request $request, LocalUserStore $store, GuessLimit $guesses)
     {
+        // The CAS server has no CSRF token, so bootstrap/app.php exempts this
+        // route. Browsers have one, so check it here.
+        if (! $this->isValidationCall($request)
+            && ! hash_equals($request->session()->token(), (string) $request->input('_token'))) {
+            abort(419);
+        }
+
         $username = (string) $request->input('username', '');
         $password = (string) $request->input('password', '');
 
-        $user = $store->validate($username, $password);
+        // Behind a proxy, name it with trustProxies() in bootstrap/app.php. Otherwise
+        // all visitors count as one address.
+        $address = (string) $request->ip();
+        $allowed = $guesses->tryCount($username, $address);
+        $user = $allowed ? $store->validate($username, $password) : null;
+
+        if ($user) {
+            $guesses->takeBack($username, $address);
+        }
 
         // (A) CAS link-validation contract: presence of client_validation (or a
         //     JSON Accept) means "just tell me yes/no" — no browser session.
@@ -96,7 +114,7 @@ class AuthController extends Controller
                 return response()->json(['success' => true], 200);
             }
 
-            return response()->json(['success' => false], 401);
+            return response()->json(['success' => false], $allowed ? 401 : 429);
         }
 
         // (B) Browser login.
@@ -105,7 +123,9 @@ class AuthController extends Controller
             // route (not back()) so it works regardless of the Referer header.
             return redirect()->route('login')
                 ->withInput(['username' => $username])
-                ->with('error', 'Invalid username or password.');
+                ->with('error', $allowed
+                    ? 'Invalid username or password.'
+                    : 'Too many wrong passwords. Please try again in 15 minutes.');
         }
 
         // Valid -> establish the app's OWN local session (the same session the
@@ -147,10 +167,8 @@ class AuthController extends Controller
      */
     public function casLogin(Request $request)
     {
-        // Pass our own /callback as the return URL so CAS redirects back to us.
-        $loginUrl = CasClient::getLoginUrl(route('callback'));
-
-        return redirect($loginUrl);
+        // CAS redirects back to the callback that is registered there.
+        return redirect(CasClient::getLoginUrl());
     }
 
     /**
@@ -161,7 +179,7 @@ class AuthController extends Controller
     {
         $token = $request->query('token');
 
-        if (! $token) {
+        if (! is_string($token) || $token === '') {
             return redirect()->route('home')
                 ->with('error', 'No authentication token was provided by the CAS server.');
         }
@@ -177,6 +195,7 @@ class AuthController extends Controller
         }
 
         // Token is valid -> create our app's OWN session, same as local login.
+        // Do not store the token: it cannot be used again.
         $request->session()->put('user', $user);
         $request->session()->put('auth_method', 'cas');
         $request->session()->put('authenticated', true);
@@ -194,14 +213,12 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        // Best-effort: if this was a CAS session, tell the CAS server to forget
-        // it. Harmless for local sessions (token is simply null).
-        CasClient::logout($request->session()->get('cas_token'));
-
-        // Tear down our own session.
-        $request->session()->forget(['user', 'cas_token', 'auth_method', 'authenticated']);
+        // Tear down our own session first: this must work even if the CAS server
+        // cannot be reached.
         $request->session()->invalidate();
         $request->session()->regenerateToken();
+
+        CasClient::logout();
 
         return redirect()->route('home')->with('success', 'Logged out.');
     }

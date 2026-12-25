@@ -47,8 +47,8 @@ class RebuildIndexesCommand extends Command
             $indexStats = DB::select("
                 SELECT 
                     schemaname,
-                    tablename,
-                    indexname,
+                    relname AS tablename,
+                    indexrelname AS indexname,
                     idx_scan,
                     idx_tup_read,
                     idx_tup_fetch
@@ -84,65 +84,11 @@ class RebuildIndexesCommand extends Command
                 }
             }
             
-            $this->line("");
-            
-            // Create missing recommended indexes
-            $this->info("Checking for Missing Recommended Indexes:");
-            
-            $recommendedIndexes = [
-                'cas_user.users' => [
-                    ['columns' => ['email'], 'name' => 'idx_users_email'],
-                    ['columns' => ['username'], 'name' => 'idx_users_username'],
-                    ['columns' => ['is_active'], 'name' => 'idx_users_active'],
-                ],
-                'cas_admin.client_systems' => [
-                    ['columns' => ['client_id'], 'name' => 'idx_client_systems_client_id'],
-                    ['columns' => ['is_active'], 'name' => 'idx_client_systems_active'],
-                    ['columns' => ['domain'], 'name' => 'idx_client_systems_domain'],
-                ],
-                'cas_audit.audit_logs' => [
-                    ['columns' => ['user_id'], 'name' => 'idx_audit_logs_user_id'],
-                    ['columns' => ['client_system_id'], 'name' => 'idx_audit_logs_client_system_id'],
-                    ['columns' => ['created_at'], 'name' => 'idx_audit_logs_created_at'],
-                    ['columns' => ['event_type'], 'name' => 'idx_audit_logs_event_type'],
-                ],
-                'cas_user.user_client_links' => [
-                    ['columns' => ['user_id'], 'name' => 'idx_user_client_links_user_id'],
-                    ['columns' => ['client_system_id'], 'name' => 'idx_user_client_links_client_system_id'],
-                ]
-            ];
-            
-            $createdIndexes = 0;
-            foreach ($recommendedIndexes as $table => $tableIndexes) {
-                foreach ($tableIndexes as $indexDef) {
-                    $indexName = $indexDef['name'];
-                    $columns = implode(', ', array_map(fn($col) => "\"{$col}\"", $indexDef['columns']));
-                    
-                    // Check if index exists
-                    $exists = DB::select("
-                        SELECT 1 FROM pg_indexes 
-                        WHERE schemaname = ? AND tablename = ? AND indexname = ?
-                    ", [explode('.', $table)[0], explode('.', $table)[1], $indexName]);
-                    
-                    if (empty($exists)) {
-                        try {
-                            $this->line("  Creating missing index: {$indexName}");
-                            DB::statement("CREATE INDEX \"{$indexName}\" ON \"{$table}\" ({$columns})");
-                            $createdIndexes++;
-                        } catch (\Exception $e) {
-                            $this->line("    ✗ Failed to create {$indexName}: " . $e->getMessage());
-                            $errors[] = "Failed to create index {$indexName}";
-                        }
-                    }
-                }
-            }
-            
             // Final statistics
             $this->line("");
             $this->info("Index Rebuild Summary:");
             $this->info("-" . str_repeat("-", 30));
             $this->line("Indexes rebuilt: {$rebuiltCount}");
-            $this->line("New indexes created: {$createdIndexes}");
             $this->line("Errors encountered: " . count($errors));
             
             if (!empty($errors)) {

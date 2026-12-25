@@ -18,8 +18,8 @@
         <li><a href="#overview" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">1. How 2FA works</a></li>
         <li><a href="#enable" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">2. Enabling 2FA</a></li>
         <li><a href="#login" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">3. Logging in with 2FA</a></li>
-        <li><a href="#recovery" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. Recovery codes</a></li>
-        <li><a href="#api" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. API integration</a></li>
+        <li><a href="#recovery" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">4. Backup codes</a></li>
+        <li><a href="#api" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">5. Client applications</a></li>
     </ol>
 </nav>
 
@@ -50,7 +50,7 @@
     <div class="space-y-0 mb-6">
         <div class="flex gap-4">
             <div class="flex flex-col items-center"><div class="w-8 h-8 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold">1</div><div class="w-px h-full bg-[var(--color-line)]"></div></div>
-            <div class="pb-6"><h3 class="text-sm font-semibold text-[var(--color-ink)]">Open security settings</h3><p class="text-xs text-[var(--color-muted)]">Go to <strong>User portal &rarr; Profile &rarr; Security</strong>, or <strong>Admin &rarr; Users &rarr; Edit &rarr; 2FA</strong>.</p></div>
+            <div class="pb-6"><h3 class="text-sm font-semibold text-[var(--color-ink)]">Open security settings</h3><p class="text-xs text-[var(--color-muted)]">Open your profile, go to the security settings and choose <strong>Enable 2FA</strong>.</p></div>
         </div>
         <div class="flex gap-4">
             <div class="flex flex-col items-center"><div class="w-8 h-8 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold">2</div><div class="w-px h-full bg-[var(--color-line)]"></div></div>
@@ -58,16 +58,16 @@
         </div>
         <div class="flex gap-4">
             <div class="flex flex-col items-center"><div class="w-8 h-8 bg-[var(--color-ink)] text-white rounded-full flex items-center justify-center text-xs font-semibold">3</div><div class="w-px h-full bg-[var(--color-line)]"></div></div>
-            <div class="pb-6"><h3 class="text-sm font-semibold text-[var(--color-ink)]">Enter the verification code</h3><p class="text-xs text-[var(--color-muted)]">Enter the 6-digit code from your authenticator app to confirm setup.</p></div>
+            <div class="pb-6"><h3 class="text-sm font-semibold text-[var(--color-ink)]">Confirm</h3><p class="text-xs text-[var(--color-muted)]">Enter the 6-digit code from the app and your current password.</p></div>
         </div>
         <div class="flex gap-4">
             <div class="flex flex-col items-center"><div class="w-8 h-8 bg-[var(--color-accent)] text-white rounded-full flex items-center justify-center text-xs font-semibold">4</div></div>
-            <div class="pb-4"><h3 class="text-sm font-semibold text-[var(--color-ink)]">Save recovery codes</h3><p class="text-xs text-[var(--color-muted)]">Download or copy the backup recovery codes. Store them securely &mdash; they are your fallback if you lose your device.</p></div>
+            <div class="pb-4"><h3 class="text-sm font-semibold text-[var(--color-ink)]">Save the backup codes</h3><p class="text-xs text-[var(--color-muted)]">You get eight backup codes. They are your fallback if you lose your phone.</p></div>
         </div>
     </div>
     <div class="os-alert os-alert-warning">
         <i class="fas fa-triangle-exclamation mt-0.5"></i>
-        <span><strong>Important:</strong> recovery codes are shown only once during setup. Store them in a secure location such as a password manager.</span>
+        <span><strong>Important:</strong> backup codes are shown only once. Store them in a safe place such as a password manager. You can create new ones in your profile at any time; the old ones then stop working.</span>
     </div>
 </section>
 
@@ -78,7 +78,7 @@
         <div class="os-card p-4">
             <div class="os-eyebrow mb-2">Step 1</div>
             <p class="text-sm font-semibold text-[var(--color-ink)] mb-1">Enter credentials</p>
-            <p class="text-xs text-[var(--color-muted)]">Email and password as usual.</p>
+            <p class="text-xs text-[var(--color-muted)]">User name or email address, and password.</p>
         </div>
         <div class="os-card p-4 border-[var(--color-accent-line)] bg-[var(--color-accent-soft)]">
             <div class="os-eyebrow mb-2">Step 2</div>
@@ -88,55 +88,28 @@
         <div class="os-card p-4">
             <div class="os-eyebrow mb-2">Step 3</div>
             <p class="text-sm font-semibold text-[var(--color-ink)] mb-1">Access granted</p>
-            <p class="text-xs text-[var(--color-muted)]">A full JWT token is issued.</p>
+            <p class="text-xs text-[var(--color-muted)]">You are signed in.</p>
         </div>
     </div>
 </section>
 
 <section id="recovery" class="mb-12">
-    <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">4. Recovery codes</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">Each recovery code is single-use. If you have lost your authenticator device:</p>
+    <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">4. Backup codes</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">Each backup code works once. If you have lost your phone:</p>
     <ol class="space-y-2 text-sm text-[var(--color-ink-2)] mb-4">
-        <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-accent)]">1.</span> On the 2FA challenge screen, select &ldquo;Use recovery code&rdquo;.</li>
-        <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-accent)]">2.</span> Enter one of your saved recovery codes.</li>
-        <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-accent)]">3.</span> After signing in, immediately set up 2FA again with a new device.</li>
+        <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-accent)]">1.</span> Sign in with your password as usual.</li>
+        <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-accent)]">2.</span> Enter a backup code instead of the 6-digit code.</li>
+        <li class="flex items-start gap-2"><span class="font-semibold text-[var(--color-accent)]">3.</span> In your profile, switch 2FA off and on again to set up the new phone.</li>
     </ol>
-    <p class="text-sm text-[var(--color-muted)]">If you have lost both your device and your recovery codes, contact an admin to disable 2FA on your account.</p>
+    <p class="text-sm text-[var(--color-muted)]">If you have lost the backup codes too, ask an administrator: <strong>Admin &rarr; Users &rarr; Reset 2FA</strong> switches it off for your account.</p>
 </section>
 
 <section id="api" class="border-t border-[var(--color-line)] pt-10">
-    <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">5. API integration</h2>
-    <p class="text-sm text-[var(--color-ink-2)] mb-4">When a 2FA-enabled user authenticates via API, the flow uses a temporary token:</p>
-    <div class="os-codeblock mb-4">
-        <div class="os-codeblock-head">
-            <span>Step 1 — initial login returns the 2FA requirement</span>
-            <span>json</span>
-        </div>
-        <pre><code><span class="text-[var(--color-faint)]">// Response from POST {CAS_BASE}/api/sso/token</span>
-{
-  "requires_2fa": true,
-  "temp_token": "temp_eyJhbGci..."
-}</code></pre>
-    </div>
-    <div class="os-codeblock mb-4">
-        <div class="os-codeblock-head">
-            <span class="flex items-center gap-2"><span class="os-badge os-badge-accent">POST</span> {CAS_BASE}/api/sso/verify-2fa</span>
-            <span>json</span>
-        </div>
-        <pre><code>{
-  "temp_token": "temp_eyJhbGci...",
-  "totp_code": "123456"
-}</code></pre>
-    </div>
-    <div class="os-codeblock">
-        <div class="os-codeblock-head">
-            <span>Step 3 — full token received</span>
-            <span>json</span>
-        </div>
-        <pre><code>{
-  "success": true,
-  "token": "eyJhbGciOiJIUzI1NiIs..."
-}</code></pre>
-    </div>
+    <h2 class="text-xl font-semibold text-[var(--color-ink)] mb-4">5. Client applications</h2>
+    <p class="text-sm text-[var(--color-ink-2)] mb-4">Your application needs no code for 2FA. <code class="os-code-inline">GET /sso/login</code> shows One System's own sign-in pages, which ask for the code before the browser returns to you with a token.</p>
+    <ul class="space-y-2 text-sm text-[var(--color-ink-2)]">
+        <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i><span><code class="os-code-inline">POST /api/login</code> does not sign in accounts with 2FA. It answers <code class="os-code-inline">403</code> with <code class="os-code-inline">"two_factor_required": true</code> and the address to continue at in the browser.</span></li>
+        <li class="flex items-start gap-2"><i class="fas fa-check text-[var(--color-accent)] mt-1 text-xs"></i><span><code class="os-code-inline">POST /api/sso/token</code> asks nobody for a code: the server that calls it vouches for the user. Every active client system can do this for every active user, so register only applications you trust, keep their secrets safe, and limit the endpoint to your servers with the IP whitelist.</span></li>
+    </ul>
 </section>
 @endsection

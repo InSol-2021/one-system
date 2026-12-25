@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useCasAuth } from './useCasAuth';
-import type { CasUser } from '../types';
+import { useCasAuth } from './useCasAuth.js';
+import type { CasUser } from '../types.js';
 
 /**
  * Return type for the {@link useCasUser} hook.

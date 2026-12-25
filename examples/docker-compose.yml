@@ -2,13 +2,13 @@
 # One System CAS — sample applications (ports 9101-9111)
 #
 # Brings up all eleven example apps alongside a running CAS server. Each image is
-# built with the repo ROOT as the build context (context: ..) because every
-# sample links its SDK from the sibling packages/ directory.
+# built with the repo ROOT as the build context (context: ..), but installs its
+# SDK from the public registry, not from packages/.
 #
 # Usage (single server):
 #   1. Start the CAS server stack first (it creates the shared docker network):
 #        docker compose -f docker-compose.yml up -d        # or docker-production.yml
-#   2. Run migrations + seed the demo client registrations:
+#   2. Run migrations + register the samples as client systems:
 #        docker compose -f docker-compose.yml exec php php artisan migrate --force
 #        docker compose -f docker-compose.yml exec php php artisan db:seed --class="Database\\Seeders\\SampleClientsSeeder" --force
 #   3. Start the samples:
@@ -20,17 +20,23 @@
 # or LAN IP (e.g. http://203.0.113.10:8000). On Docker Desktop for pure localhost,
 # the containers can reach the host via host.docker.internal (extra_hosts below).
 #
-# Secrets are DEMO placeholders that must match SampleClientsSeeder. Override the
-# *_CAS_SECRET vars (here and in the seeder env) for any real use. See ../DEPLOYMENT.md.
+# Secrets: the demo-secret-* values below are publicly known. Only a CAS server with
+# APP_ENV=local or development registers the samples with them. Any other server skips
+# a sample until its *_CAS_SECRET has a value of its own, both in the environment of the
+# seeder and in examples/.env. See ../DEPLOYMENT.md.
+#
+# The samples also have publicly known logins (see their README files). Give them a host
+# name of their own on a real server: browsers send the cookies of a host to all of its
+# ports, so samples on the CAS server's host would receive its session cookies.
 # =============================================================================
 
 x-sample-common: &sample-common
   restart: unless-stopped
   networks: [one-system-network]
-  # Split-horizon: containers validate tokens server-to-server against
-  # CAS_INTERNAL_URL (the CAS service's docker name on one-system-network), while
-  # the browser is redirected to CAS_PUBLIC_URL for /sso/login. host.docker.internal
-  # is kept for Docker Desktop single-URL local dev (where one URL reaches both).
+  # Containers validate tokens server-to-server against CAS_INTERNAL_URL if it is
+  # set, otherwise against CAS_PUBLIC_URL. The browser is always redirected to
+  # CAS_PUBLIC_URL for /sso/login. host.docker.internal is kept for Docker Desktop
+  # single-URL local dev (where one URL reaches both).
   extra_hosts:
     - "host.docker.internal:host-gateway"
 
@@ -46,9 +52,9 @@ services:
       # Public origin the browser is sent back to (drives route('callback') ->
       # redirect_uri, which must match the seeded callback_url).
       APP_URL: ${SAMPLE_BASE_HOST:-http://localhost}:9101
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
-      CAS_SERVER_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_SERVER_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_CLIENT_ID: laravel-sample
       CAS_CLIENT_SECRET: ${LARAVEL_CAS_SECRET:-demo-secret-laravel}
       CAS_CALLBACK_URL: ${SAMPLE_BASE_HOST:-http://localhost}:9101/callback
@@ -61,7 +67,7 @@ services:
     ports: ["9102:9102"]
     environment:
       PORT: 9102
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: nodejs-sample
       CAS_CLIENT_SECRET: ${NODEJS_CAS_SECRET:-demo-secret-nodejs}
@@ -75,7 +81,7 @@ services:
     ports: ["9103:9103"]
     environment:
       PORT: 9103
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: javascript-sample
       CAS_CLIENT_SECRET: ${JAVASCRIPT_CAS_SECRET:-demo-secret-javascript}
@@ -89,7 +95,7 @@ services:
     ports: ["9104:9104"]
     environment:
       PORT: 9104
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: python-sample
       CAS_CLIENT_SECRET: ${PYTHON_CAS_SECRET:-demo-secret-python}
@@ -103,7 +109,7 @@ services:
     ports: ["9105:9105"]
     environment:
       SERVER_PORT: 9105
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: java-sample
       CAS_CLIENT_SECRET: ${JAVA_CAS_SECRET:-demo-secret-java}
@@ -117,7 +123,7 @@ services:
     ports: ["9106:9106"]
     environment:
       ASPNETCORE_URLS: http://+:9106
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: dotnet-sample
       CAS_CLIENT_SECRET: ${DOTNET_CAS_SECRET:-demo-secret-dotnet}
@@ -131,7 +137,7 @@ services:
     ports: ["9107:9107"]
     environment:
       PORT: 9107
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: react-sample
       CAS_CLIENT_SECRET: ${REACT_CAS_SECRET:-demo-secret-react}
@@ -139,15 +145,21 @@ services:
 
   sample-nextjs:
     <<: *sample-common
-    build: { context: .., dockerfile: examples/nextjs/Dockerfile }
+    build:
+      context: ..
+      dockerfile: examples/nextjs/Dockerfile
+      # For the browser. Build the image again after changing them.
+      args:
+        NEXT_PUBLIC_CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
+        NEXT_PUBLIC_CAS_CALLBACK_URL: ${SAMPLE_BASE_HOST:-http://localhost}:9108/api/cas/callback
     image: one-system-sample-nextjs
     container_name: os-sample-nextjs
     ports: ["9108:9108"]
     environment:
       PORT: 9108
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
-      CAS_SERVER_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_SERVER_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_CLIENT_ID: nextjs-sample
       CAS_CLIENT_SECRET: ${NEXTJS_CAS_SECRET:-demo-secret-nextjs}
       CAS_CALLBACK_URL: ${SAMPLE_BASE_HOST:-http://localhost}:9108/api/cas/callback
@@ -160,11 +172,12 @@ services:
     ports: ["9109:9109"]
     environment:
       PORT: 9109
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: vue-sample
       CAS_CLIENT_SECRET: ${VUE_CAS_SECRET:-demo-secret-vue}
       CAS_CALLBACK_URL: ${SAMPLE_BASE_HOST:-http://localhost}:9109/auth/callback
+      TRUST_PROXY: ${TRUST_PROXY:-0} # 1 behind a reverse proxy
 
   sample-angular:
     <<: *sample-common
@@ -174,7 +187,7 @@ services:
     ports: ["9110:9110"]
     environment:
       PORT: 9110
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
       CAS_CLIENT_ID: angular-sample
       CAS_CLIENT_SECRET: ${ANGULAR_CAS_SECRET:-demo-secret-angular}
@@ -188,9 +201,9 @@ services:
     ports: ["9111:9111"]
     environment:
       PORT: 9111
-      CAS_BASE_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_BASE_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_PUBLIC_URL: ${CAS_PUBLIC_URL:-http://host.docker.internal:8000}
-      CAS_SERVER_URL: ${CAS_INTERNAL_URL:-http://host.docker.internal:8000}
+      CAS_SERVER_URL: ${CAS_INTERNAL_URL:-${CAS_PUBLIC_URL:-http://host.docker.internal:8000}}
       CAS_CLIENT_ID: rust-sample
       CAS_CLIENT_SECRET: ${RUST_CAS_SECRET:-demo-secret-rust}
       CAS_CALLBACK_URL: ${SAMPLE_BASE_HOST:-http://localhost}:9111/cas/callback

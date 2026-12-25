@@ -5,7 +5,7 @@
  *
  *  1. BROWSER FORM LOGIN (the app's own local accounts)
  *     The `/login` page posts `username` + `password` (form-encoded). On valid
- *     credentials we establish the app's OWN local session — the SAME signed,
+ *     credentials we establish the app's OWN local session — the SAME encrypted,
  *     HttpOnly cookie the CAS callback uses (via `setCasSession`) — then 303
  *     redirect to the dashboard. On failure we redirect back to `/login?error=…`
  *     so the form can re-render with a message.
@@ -17,9 +17,11 @@
  *     respond:
  *         200 { "success": true }   — valid credentials
  *         401 { "success": false }  — invalid credentials
+ *         429 { "success": false }  — too many wrong passwords
  *     This path NEVER creates a browser session.
  *
- * Both paths validate against the local SQLite user store (see lib/db.ts).
+ * Both paths validate against the local SQLite user store (see lib/db.ts), and
+ * both stop after too many wrong passwords (see lib/guess-limit.ts).
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -27,6 +29,7 @@ import { cookies } from 'next/headers';
 import { setCasSession } from '@cas-system/nextjs-cas-client/server';
 import type { CasUser } from '@cas-system/nextjs-cas-client/server';
 import { validateLocalCredentials } from '@/lib/db';
+import { countWrong, tooManyWrong } from '@/lib/guess-limit';
 
 // Local accounts live in a SQLite file on disk — this route must run on Node.
 export const runtime = 'nodejs';
@@ -78,30 +81,49 @@ async function parseLogin(request: NextRequest): Promise<ParsedLogin> {
   return { username, password, isValidation };
 }
 
+/**
+ * Where the request comes from: the last entry is the one that the nearest proxy
+ * added. Without a proxy, visitors can invent this header. The limit for each
+ * account does not depend on it.
+ */
+function addressOf(request: NextRequest): string {
+  return request.headers.get('x-forwarded-for')?.split(',').pop()?.trim() ?? '';
+}
+
+/**
+ * Redirect within the app. No host name: this server may only know an internal
+ * one, such as 0.0.0.0 in a container. 303 makes the browser issue a GET.
+ */
+function redirectTo(path: string): NextResponse {
+  return new NextResponse(null, { status: 303, headers: { Location: path } });
+}
+
 export async function POST(request: NextRequest): Promise<NextResponse> {
   const { username, password, isValidation } = await parseLogin(request);
-  const user = validateLocalCredentials(username, password);
+  const address = addressOf(request);
+
+  const blocked = tooManyWrong(username, address);
+  const user = blocked ? null : validateLocalCredentials(username, password);
+  if (!user && !blocked) countWrong(username, address);
 
   // ---- 2. CAS link-validation contract (no browser session) -------------
   if (isValidation) {
     if (user) {
       return NextResponse.json({ success: true }, { status: 200 });
     }
-    return NextResponse.json({ success: false }, { status: 401 });
+    return NextResponse.json({ success: false }, { status: blocked ? 429 : 401 });
   }
 
   // ---- 1. Browser form login (establish local session) ------------------
   if (!user) {
-    // Re-render the form with an error (303 so the browser issues a GET).
-    return NextResponse.redirect(
-      new URL('/login?error=invalid_credentials', request.url),
-      { status: 303 },
-    );
+    // Re-render the form with an error.
+    return redirectTo(`/login?error=${blocked ? 'too_many_attempts' : 'invalid_credentials'}`);
   }
 
   // Establish the app's OWN local session — the SAME cookie CAS uses. We mint a
-  // synthetic local id/email and a marker token so getCasSession() treats a
-  // locally-authenticated user identically to an SSO user downstream.
+  // synthetic local id/email so getCasSession() treats a locally-authenticated
+  // user identically to an SSO user downstream. There is no token to pass, and
+  // the SDK would not store one.
   const casUser: CasUser = {
     id: `local:${user.id}`,
     username: user.username,
@@ -110,9 +132,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   };
 
   const cookieStore = await cookies();
-  await setCasSession(cookieStore, casUser, `local-session:${user.id}`);
+  await setCasSession(cookieStore, casUser, '');
 
-  return NextResponse.redirect(new URL(AFTER_LOGIN_URL, request.url), {
-    status: 303,
-  });
+  return redirectTo(AFTER_LOGIN_URL);
 }

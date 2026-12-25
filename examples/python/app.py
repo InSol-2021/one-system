@@ -16,9 +16,10 @@ EITHER way:
         /login (POST, JSON w/      -> CAS link-validation contract: return
                 client_validation)    {"success": true|false} WITHOUT creating a
                                        browser session
+        After too many wrong passwords, both POSTs answer 429, see guess_limit.py.
     Shared:
         /          -> show the signed-in user (local OR CAS) or the login options
-        /logout    -> clear our local session (and notify the CAS server)
+        /logout (POST) -> clear our local session
 
 Everything that touches the CAS protocol still goes through the `CasClient`
 class from the local `cas-system-client` package -- we do NOT hand-roll any CAS HTTP
@@ -26,13 +27,18 @@ calls here. The JWT is HS256 and is validated by the CAS server; this client
 never holds the JWT secret. The `client_secret` is only ever used server-side
 (here), never sent to the browser.
 
-The local user store is a tiny SQLite file. Passwords are HASHED with Werkzeug's
-PBKDF2 hasher (Werkzeug ships with Flask, so this adds no new dependency). Two
-demo users are seeded on first run if the table is empty.
+The local user store is a tiny SQLite file. Passwords are HASHED with
+Werkzeug (scrypt; it ships with Flask, so this adds no new dependency). Two demo
+users are seeded on first run if the table is empty.
 """
 
+import logging
 import os
+import re
+import secrets
 import sqlite3
+import sys
+from datetime import timedelta
 
 # Load variables from a local .env file if present (optional convenience).
 # python-dotenv is listed in requirements.txt; if it is missing we simply rely
@@ -53,13 +59,19 @@ from flask import (
     url_for,
 )
 
+# MarkupSafe and Werkzeug both ship with Flask. Everything that comes from a user
+# record goes through escape() before it is put into a page.
+from markupsafe import escape
+
 # Werkzeug ships with Flask -- use its standard password hasher so we do NOT add
 # a new dependency just to hash the local demo passwords.
 from werkzeug.security import check_password_hash, generate_password_hash
 
 # The public API of the local package (see packages/python-cas-client/cas_client).
-# `CasClient` exposes get_login_url(), validate_token(), logout(), etc.
+# `CasClient` exposes get_login_url(), validate_token(), etc.
 from cas_client import CasClient
+
+import guess_limit
 
 
 # ---------------------------------------------------------------------------
@@ -77,6 +89,8 @@ CAS_CALLBACK_URL = os.environ.get(
     "CAS_CALLBACK_URL", "http://localhost:9104/callback"
 )
 APP_PORT = int(os.environ.get("PORT", os.environ.get("APP_PORT", "9104")))
+# Only used by `python app.py`. The Docker image runs gunicorn with its own --bind.
+APP_HOST = os.environ.get("APP_HOST", "127.0.0.1")
 
 # Path to the local SQLite user store. Defaults to ./data/app.db so it lives in
 # a single writable directory that the Dockerfile prepares at build time.
@@ -92,10 +106,47 @@ DEMO_USERS = [
     ("demo", "demo123"),
 ]
 
+
+def _session_secret() -> str:
+    """Secret key for signing the *app's own* Flask session cookie.
+
+    This is unrelated to the CAS JWT secret -- it just protects our local session.
+    Anyone who knows it can forge a signed-in session, so there is no fixed default:
+    without FLASK_SECRET_KEY the app makes up a new secret at every start.
+    """
+    secret = os.environ.get("FLASK_SECRET_KEY", "")
+    if secret and secret != "dev-only-change-me":  # the public default of earlier versions
+        return secret
+    print(
+        "WARNING: FLASK_SECRET_KEY is missing or still this sample's public default. Using a "
+        "random secret for this start only: sessions end at every restart, and running several "
+        "workers needs a fixed one.",
+        file=sys.stderr,
+        flush=True,
+    )
+    return secrets.token_hex(32)
+
+
 app = Flask(__name__)
-# Secret key for signing the *app's own* Flask session cookie. This is unrelated
-# to the CAS JWT secret -- it just protects our local session.
-app.secret_key = os.environ.get("FLASK_SECRET_KEY", "dev-only-change-me")
+app.secret_key = _session_secret()
+app.config.update(
+    # Lax: sent when CAS redirects back here, but not with POSTs from other sites.
+    SESSION_COOKIE_SAMESITE="Lax",
+    # Only send the cookie over HTTPS when that is how browsers reach this app.
+    SESSION_COOKIE_SECURE=CAS_CALLBACK_URL.startswith("https://"),
+    # The session is in the cookie, so a copy of the cookie works until this time is over,
+    # also after the logout. The default is 31 days.
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
+)
+
+
+def _drop_query_string(record: logging.LogRecord) -> bool:
+    """Flask's development server logs full URLs. Keep the callback token out of the log."""
+    record.msg, record.args = re.sub(r"\?\S*", "", record.getMessage()), ()
+    return True
+
+
+logging.getLogger("werkzeug").addFilter(_drop_query_string)
 
 # Build the CAS client once. The constructor maps directly to the package's
 # public signature: server_url / client_id / client_secret / callback_url.
@@ -105,8 +156,8 @@ cas = CasClient(
     client_secret=CAS_CLIENT_SECRET,
     callback_url=CAS_CALLBACK_URL,
     # Browser login redirect is built from the public host; server-to-server
-    # validation/logout keep using server_url (CAS_BASE_URL). Empty -> falls
-    # back to server_url inside the package.
+    # validation keeps using server_url (CAS_BASE_URL). Empty -> falls back to
+    # server_url inside the package.
     public_url=CAS_PUBLIC_URL,
 )
 
@@ -149,6 +200,11 @@ def init_db() -> None:
         conn.close()
 
 
+# For unknown names, so that their check takes as long as any other. Otherwise the reply
+# time tells who has an account.
+NOBODYS_HASH = generate_password_hash(secrets.token_hex(16))
+
+
 def verify_local_user(username: str, password: str):
     """Return the matching user row dict if credentials are valid, else None."""
     if not username or not password:
@@ -161,7 +217,8 @@ def verify_local_user(username: str, password: str):
         ).fetchone()
     finally:
         conn.close()
-    if row and check_password_hash(row["password_hash"], password):
+    matches = check_password_hash(row["password_hash"] if row else NOBODYS_HASH, password)
+    if row and matches:
         return {"id": row["id"], "username": row["username"]}
     return None
 
@@ -203,12 +260,13 @@ def home():
         "<h1>One System CAS &mdash; Python / Flask sample</h1>"
         f"<p>You are signed in via <strong>{source}</strong>.</p>"
         "<table>"
-        f"<tr><th>ID</th><td>{user.get('id', '')}</td></tr>"
-        f"<tr><th>Username</th><td>{user.get('username', '')}</td></tr>"
-        f"<tr><th>Email</th><td>{user.get('email', '') or '&mdash;'}</td></tr>"
+        f"<tr><th>ID</th><td>{escape(user.get('id', ''))}</td></tr>"
+        f"<tr><th>Username</th><td>{escape(user.get('username', ''))}</td></tr>"
+        f"<tr><th>Email</th><td>{escape(user.get('email') or '') or '&mdash;'}</td></tr>"
         f"<tr><th>Auth source</th><td>{user['auth']}</td></tr>"
         "</table>"
-        f'<p><a class="btn" href="{url_for("logout")}">Logout</a></p>'
+        f'<form method="post" action="{url_for("logout")}">'
+        '<button class="btn" type="submit">Logout</button></form>'
     )
 
 
@@ -233,6 +291,15 @@ def login():
     username = (data.get("username") or "").strip()
     password = data.get("password") or ""
 
+    # Behind a proxy, wrap app.wsgi_app in werkzeug.middleware.proxy_fix.ProxyFix.
+    # Otherwise all visitors count as one address.
+    address = request.remote_addr
+    allowed = guess_limit.try_count(username, address)
+    user = verify_local_user(username, password) if allowed else None
+    if user:
+        guess_limit.take_back(username, address)
+    refused = 401 if allowed else 429
+
     # --- CAS link-validation contract -------------------------------------
     # The CAS server posts {"username", "password", "client_validation": true}.
     # Detect it by the presence of `client_validation` (or an explicit JSON
@@ -241,22 +308,22 @@ def login():
         "application/json"
     )
     if "client_validation" in data:
-        user = verify_local_user(username, password)
         if user:
             return jsonify({"success": True}), 200
-        return jsonify({"success": False}), 401
+        return jsonify({"success": False}), refused
 
     # --- Browser login ----------------------------------------------------
-    user = verify_local_user(username, password)
     if not user:
         if wants_json:
-            return jsonify({"success": False}), 401
-        return _login_page(error="Invalid username or password."), 401
+            return jsonify({"success": False}), refused
+        error = "Invalid username or password."
+        if not allowed:
+            error = "Too many wrong passwords. Please try again in 15 minutes."
+        return _login_page(error=error), refused
 
     # Create the app's OWN session (the SAME session used by the CAS callback).
-    # Clear any stale CAS user so the two sources never collide.
-    session.pop("cas_user", None)
-    session.pop("cas_token", None)
+    # Start from an empty one: nothing from before the login may survive it.
+    session.clear()
     session["local_user"] = user
     return redirect(url_for("home"))
 
@@ -297,20 +364,21 @@ def callback():
         ), 401
 
     # Create the app's OWN session. From here on we trust our session cookie, not
-    # the (now-consumed) one-time JWT. Clear any local user so sources don't mix.
-    session.pop("local_user", None)
+    # the (now-consumed) one-time JWT, so the token is not kept: the browser can
+    # read everything in this cookie. Start from an empty session, as in login().
+    session.clear()
     session["cas_user"] = user
-    session["cas_token"] = token  # kept only so we can notify CAS on logout
     return redirect(url_for("home"))
 
 
-@app.route("/logout")
+@app.route("/logout", methods=["POST"])
 def logout():
-    """Clear our local session and (best-effort) tell the CAS server."""
-    token = session.get("cas_token")
-    if token:
-        # cas.logout() clears the package's token cache and POSTs {CAS_BASE_URL}/api/logout.
-        cas.logout(token)
+    """Clear our local session.
+
+    The one at the CAS server stays: only the browser can end it, at
+    {CAS_PUBLIC_URL}/auth/logout. POST only: a GET could be triggered by any link
+    or image on another site.
+    """
     session.clear()
     return redirect(url_for("home"))
 
@@ -365,5 +433,6 @@ def _login_page(error: str = "") -> str:
 
 
 if __name__ == "__main__":
-    # 0.0.0.0 so the container-mapped port is reachable in the unified deployment.
-    app.run(host="0.0.0.0", port=APP_PORT, debug=True)
+    # Never turn on debug mode where others can reach the port: its debugger runs
+    # any Python code that is typed into the browser.
+    app.run(host=APP_HOST, port=APP_PORT)

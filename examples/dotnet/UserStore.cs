@@ -31,6 +31,11 @@ public sealed class UserStore
     private const int Iterations = 100_000;
     private static readonly HashAlgorithmName Algo = HashAlgorithmName.SHA256;
 
+    // For unknown names, so that their check takes as long as any other. Otherwise the
+    // reply time tells who has an account.
+    private static readonly string NobodysHash =
+        HashPassword(Convert.ToHexString(RandomNumberGenerator.GetBytes(16)));
+
     public UserStore(string databasePath)
     {
         // Ensure the directory for the SQLite file exists and is writable.
@@ -87,10 +92,7 @@ public sealed class UserStore
         cmd.CommandText = "SELECT password_hash FROM users WHERE username = $u LIMIT 1";
         cmd.Parameters.AddWithValue("$u", username);
 
-        var stored = cmd.ExecuteScalar() as string;
-        if (string.IsNullOrEmpty(stored))
-            return false;
-
+        var stored = cmd.ExecuteScalar() as string ?? NobodysHash;
         return VerifyPassword(password, stored);
     }
 
