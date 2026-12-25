@@ -125,21 +125,34 @@ class SecurityCheckTest extends DatabaseTestCase
             CREATE VIEW pretended.pg_stat_ssl AS SELECT pg_backend_pid() AS pid, " . ($encrypted ? 'true' : 'false') . ' AS ssl;
             SET LOCAL search_path TO pretended, pg_catalog, public');
 
+        config(['database.connections.pgsql.host' => $server]);
+
         [, $output] = $this->check();
 
         $this->assertSame($warns, str_contains($output, 'DB_SSLMODE'), $output);
     }
 
-    /** From inside a container, the computer that runs it has another address than 127.0.0.1. */
-    public function test_a_database_on_the_same_computer_needs_no_encryption(): void
+    /** A database in a container sees another address than the one it is reached at. */
+    #[DataProvider('namesOfThisComputer')]
+    public function test_a_database_on_the_same_computer_needs_no_encryption(string $host): void
     {
         DB::unprepared("CREATE SCHEMA pretended;
             CREATE FUNCTION pretended.inet_server_addr() RETURNS inet LANGUAGE sql AS 'SELECT ''172.17.0.1''::inet';
             CREATE VIEW pretended.pg_stat_ssl AS SELECT pg_backend_pid() AS pid, false AS ssl;
             SET LOCAL search_path TO pretended, pg_catalog, public");
-        config(['database.connections.pgsql.host' => 'host.docker.internal']);
+        config(['database.connections.pgsql.host' => $host]);
 
         $this->assertStringNotContainsString('DB_SSLMODE', $this->check()[1]);
+    }
+
+    /** @return array<string, array{string}> */
+    public static function namesOfThisComputer(): array
+    {
+        return [
+            'seen from a container' => ['host.docker.internal'],
+            'the database in a container' => ['127.0.0.1'],
+            'by name' => ['localhost'],
+        ];
     }
 
     /** @return array<string, array{string, bool, bool}> */

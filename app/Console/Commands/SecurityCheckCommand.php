@@ -192,8 +192,10 @@ class SecurityCheckCommand extends Command
 
     private function databaseIsReadableOnTheWay(): bool
     {
-        // The name of the computer that runs this container.
-        if (config('database.connections.pgsql.host') === 'host.docker.internal') {
+        $host = (string) config('database.connections.pgsql.host');
+
+        // The second is the name of the computer that runs this container.
+        if ($this->isThisComputer($host) || $host === 'host.docker.internal') {
             return false;
         }
 

@@ -31,7 +31,7 @@
             <span class="os-badge">Composer package</span>
             <span class="os-badge">Laravel 7 – 13</span>
             <span class="os-badge">PHP 7.3 – 8.x</span>
-            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 1.0.5</span>
+            <span class="os-badge-accent os-badge">insol-dev/central-authentication-server 2.0.0</span>
         </div>
     </div>
 </section>
@@ -74,7 +74,7 @@
 
     <div class="os-alert os-alert-info mb-6">
         <i class="fas fa-circle-info mt-0.5"></i>
-        <div><strong class="font-semibold">Upgrading from 1.0.5 or older?</strong> Those versions added columns to your <code class="os-code-inline">users</code> table that are no longer used. See <a href="#old-columns" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">Columns added by older versions</a>. The package README lists everything else that has changed, under "Upgrading".</div>
+        <div><strong class="font-semibold">Upgrading from 1.0.5 or older?</strong> Version 2.0.0 contains security fixes, but <code class="os-code-inline">composer update</code> alone stays on version 1. Read "Upgrading" in the package README first, then run <code class="os-code-inline">composer require insol-dev/central-authentication-server:^2.0</code>. If your application has no <code class="os-code-inline">users</code> table, set <code class="os-code-inline">CAS_LOCAL_LOGIN=false</code> before that, or nobody can sign in. Older versions also added columns to your <code class="os-code-inline">users</code> table that are no longer used. See <a href="#old-columns" class="text-[var(--color-accent)] hover:text-[var(--color-accent-strong)]">Columns added by older versions</a>.</div>
     </div>
 
     <p class="text-sm text-[var(--color-ink-2)] leading-relaxed mb-4">Prefer to configure it by hand? Publish the config file with the <code class="os-code-inline">cas-client-config</code> tag and set the environment values shown below:</p>
